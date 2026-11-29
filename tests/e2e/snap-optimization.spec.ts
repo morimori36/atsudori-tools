@@ -30,11 +30,6 @@ for(const width of [1280,390])test(`reuses shared Snaps and displays extra slots
   await expect(row.locator('.slot-rating')).toHaveText(['857','262']);
   await expect(page.locator('.character-total strong')).toHaveText('1,119');
   await selectCharacter(1);
-  const marker = page.getByRole('button',{name:'暫定仕様の注記',exact:true});
-  await expect(marker).toHaveCount(1);
-  await marker.click();
-  await expect(page.getByRole('tooltip')).toContainText('基礎値7,500');
-  await page.keyboard.press('Escape');
   await expect(snap).toContainText('架空共有Snap');
   await expect(row.locator('.slot-rating')).toHaveText('857');
   await expect(page.locator('.color-total strong')).toHaveText('1,976');

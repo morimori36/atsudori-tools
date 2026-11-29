@@ -263,7 +263,6 @@ export function mountApp(root: HTMLElement): void {
     if (!colors.length) return `${controls}<section class="panel empty"><div class="empty-symbol">＋</div><h2>所持データから始める</h2>
       <p>メンバーとスナップを登録し、キャラクターランク・アイテムを設定すると、登録分の評価値を確認できます。</p>
       <button class="primary" data-tab="members">メンバーを登録</button><button class="secondary" data-tab="manual">表示値で試す</button></section>`;
-    const notices = [...new Set(colors.flatMap(color => color.slots.flatMap(slot => slot.selection.notices)))];
     const band = bands.find(row => row.bandId === ratingBandId) ?? bands[0]!;
     const color = band.colors.find(row => row.cardType === ratingColors.get(band.bandId)) ?? band.colors[0]!;
     const colorKey = `${band.bandId}:${color.cardType}`;
@@ -316,7 +315,6 @@ export function mountApp(root: HTMLElement): void {
           }).join('')}
         </section>
       </div>
-      ${notices.length ? `<div class="rating-notices">${noteMarker(notices, 'rating-notices', '暫定仕様の注記')}</div>` : ''}
     </section>`;
   }
   function bindRatingNavigation(): void {
