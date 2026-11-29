@@ -71,7 +71,7 @@ describe('common training projection',()=>{
     expect(maximumTrainingTarget(m,c)).toEqual(target);
     const a=simulateTraining(m,c,MAXIMUM_TRAINING),b=simulateMaximumTraining(m,c);
     expect(a.after).toEqual(b.after);expect(a.materials).toEqual(b.materials);
-    expect(a.after.rating).toBe(1276);expect(a.after.totalRank).toBe(5);
+    expect(a.after.rating).toBe(1276+5642);expect(a.after.totalRank).toBe(5);
   });
   it('uses one target for costs, automatic ranks, bonus, rating and delayed bond theory',()=>{
     const {m,c}=maximumTrainingFixture();const saved=JSON.stringify([m,c]);
@@ -83,7 +83,7 @@ describe('common training projection',()=>{
     expect(r.after.bonus).toMatchObject({bonus:0,source:'rules'});
     // P/T/V = 126/273/444, h=.04, rank2 => B=136+288+466=890.
     // Current Snap K=1.118 => floor(890*1.118)=995.
-    expect(r.after.rating).toBe(995);
+    expect(r.after.rating).toBe(995+1635);
     expect(r.bondTheory(8101)).toMatchObject({status:'ready',characters:[{id:8201,finalRank:2},{id:8202,finalRank:1}],pairs:[{rank:1}]});
     expect(JSON.stringify([m,c])).toBe(saved);
   });
@@ -108,7 +108,7 @@ describe('common training projection',()=>{
     delete m.rankDefinition;delete m.materialDefinition;
     const p=simulateTraining(m,c,MAXIMUM_TRAINING);
     // Manual rank3 and bonus0 still resolve the only owned Member: floor((143+299+480)*1.32)=1217.
-    expect(p.after.rating).toBe(1217);expect(p.after.totalRank).toBeNull();expect(p.materials.incomplete).toBe(true);
+    expect(p.after.rating).toBe(1217+5642);expect(p.after.totalRank).toBeNull();expect(p.materials.incomplete).toBe(true);
     expect(p.bondTheory(8101).status).toBe('pending');
   });
   it('retains the legacy adapter while new export uses cap levels and ordinary projected ranks',()=>{

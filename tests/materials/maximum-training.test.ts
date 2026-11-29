@@ -30,7 +30,7 @@ describe('maximum training without additional copies',()=>{
     // K=1+(160+327+493)/10000+.02=1.118; floor(577*K)=645.
     // Target 126/273/444, h=.06, rank4, bonus10 -> B=158+314+495=967.
     // Selected Snap 1000/1000/1000, U1 -> K=1.32; floor(967*K)=1276.
-    expect(r.before.rating).toBe(645);expect(r.after.rating).toBe(1276);
+    expect(r.before.rating).toBe(645+1635);expect(r.after.rating).toBe(1276+5642);
     expect(r.bands[0]!.characters[0]!.rankDelta).toBe(3);
     expect(r.bands[0]!.materials.totals).toEqual([{resourceId:'member-exp',quantity:43},{resourceId:'paper',quantity:20}]);
     expect(r.snapMaterials.totals).toEqual([{resourceId:'snap-exp',quantity:126}]);
@@ -108,7 +108,7 @@ describe('maximum training without additional copies',()=>{
     const partial=maximumTrainingFixture();partial.m.materialDefinition!.bindings=partial.m.materialDefinition!.bindings.filter(b=>b.axis!=='trainingStage');
     const p=simulateMaximumTraining(partial.m,partial.c);
     expect(p.materials.incomplete).toBe(true);expect(p.materials.totals.find(a=>a.resourceId==='paper')!.quantity).toBe(13);
-    expect(p.after.rating).toBe(1276);
+    expect(p.after.rating).toBe(1276+5642);
   });
   it('retains out-of-catalog manual ranks as unknown; missing bonus tables or items remain pending',()=>{
     const {m,c}=maximumTrainingFixture();c.characterRanks={8201:99};

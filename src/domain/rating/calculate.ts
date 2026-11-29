@@ -42,6 +42,12 @@ function toSafeNumber(value: bigint, label: string): number {
   return Number(value);
 }
 
+/** Provisional base for Snap-only slots. No member or band bonuses apply. */
+export function calculateStandaloneSnapRating(scoreBp: number): number {
+  requireInteger(scoreBp, 'スナップ scoreBp');
+  return toSafeNumber((7500n * BigInt(scoreBp)) / 10000n, 'bandRating');
+}
+
 /** Pure integer evaluation. Floors only each X_i and the final B*K. */
 export function calculateRating(input: RatingInput): RatingBreakdown {
   for (const [key, value] of Object.entries(input.memberDisplayedStats)) {
