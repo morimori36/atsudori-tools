@@ -257,7 +257,7 @@ export function mountApp(root: HTMLElement): void {
   }
   function ratingPage(): string {
     const controls = `<div class="rating-mode"><fieldset class="filter-group"><legend class="sr-only">評価値の表示</legend><div class="filter-options">${([['current', '現在'], ['potential', '育成後']] as const).map(([value, label]) => `<label><input type="radio" name="rating-mode" value="${value}" ${ratingMode === value ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset></div>${trainingSettingsMarkup(trainingSettings)}`;
-    if (!master.members.length || catalogIssues(master).length) return missingCatalog() + controls;
+    if ((!master.members.length && !master.snaps.length) || catalogIssues(master).length) return missingCatalog() + controls;
     const bands = ratingMode === 'potential' ? simulateTrainingEvaluation(master,collection,trainingSettings.current()).after.bands : summarizeBands(evaluateCollection(master,collection,collection,rankRules.current()));
     const colors = bands.flatMap(b => b.colors);
     if (!colors.length) return `${controls}<section class="panel empty"><div class="empty-symbol">＋</div><h2>所持データから始める</h2>
@@ -302,15 +302,15 @@ export function mountApp(root: HTMLElement): void {
             <div class="character-total"><span>キャラ合計</span>${total(character)}</div>
           </div>
           ${character.slots.map((slot, i) => {
-            const memberKey = slot.selection.member.status === 'selected' ? `member-${slot.selection.member.candidate.id}` : `pending-${character.characterId}`;
-            const key = `note-${colorKey.replace(':', '-')}-${memberKey}`;
-            return `<section class="rating-slot-card" data-rating-slot="${memberKey}" aria-labelledby="${key}-heading">
+            const slotKey = slot.selection.member.status === 'selected' ? `member-${slot.selection.member.candidate.id}` : `character-${character.characterId}-slot-${i + 1}`;
+            const key = `note-${colorKey.replace(':', '-')}-${slotKey}`;
+            return `<section class="rating-slot-card" data-rating-slot="${slotKey}" aria-labelledby="${key}-heading">
               <h4 id="${key}-heading">枠 ${i + 1}</h4>
               <div class="rating-slot-value"><span>枠評価値</span>${slot.result ? `<strong class="slot-rating">${number(slot.result.bandRating)}</strong>`
                 : `<span class="pending-pill">${slot.selection.status === 'resolved' ? '入力待ち' : '選出未確定'}</span>`}</div>
               <div class="rating-slot-card-field" data-rating-role="member"><h5>メンバー</h5>${choice(slot.selection.member, 'members')}</div>
               <div class="rating-slot-card-field" data-rating-role="snap"><h5>スナップ</h5>${choice(slot.selection.snap, 'snaps')}</div>
-              <div class="rating-slot-notes">${noteMarker(slot.reasons, key + '-pending', '計算待ちの理由')}${noteMarker(slot.selection.notices, key, '暫定選出の注記')}</div>
+              <div class="rating-slot-notes">${noteMarker(slot.reasons, key + '-pending', '計算待ちの理由')}${noteMarker(slot.selection.notices, key, '暫定仕様の注記')}</div>
             </section>`;
           }).join('')}
         </section>

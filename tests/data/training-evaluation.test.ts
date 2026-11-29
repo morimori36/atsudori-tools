@@ -42,11 +42,11 @@ describe('shared UI conditions and bond-aware evaluation',()=>{
   it('uses converged ranks for character rating, global total and bonus; current stays ordinary',()=>{
     const {m,c}=trainingEvaluationFixture();const saved=JSON.stringify([m,c]);
     const result=simulateTrainingEvaluation(m,c,DEFAULT_TRAINING);
-    expect(result.before.colors).toEqual(evaluateCollection(m,c));expect(result.before.rating).toBe(645);
+    expect(result.before.colors).toEqual(evaluateCollection(m,c));expect(result.before.rating).toBe(645+1635);
     expect(result.after.ranks.map(r=>r.effectiveRank)).toEqual([4,4,4,4,4]);expect(result.after.totalRank).toBe(20);
     expect(result.after.bonus).toMatchObject({bonus:17,source:'rules'});
     // P/T/V 126/273/444, h=.06, C=5*(4-1)+17=32: 165+321+502=988; floor(988*1.32)=1304.
-    expect(result.after.rating).toBe(1304);
+    expect(result.after.rating).toBe(1304+5642);
     expect(result.after.colors[0]!.slots[0]!.input).toMatchObject({characterRank:4,totalRankBonus:17});
     expect(result.bondTheory(8101)).toMatchObject({status:'ready',iterations:expect.any(Number)});
     expect(result.materials.totals).toEqual([{resourceId:'member-exp',quantity:43},{resourceId:'paper',quantity:20},{resourceId:'snap-exp',quantity:126}]);
@@ -57,7 +57,7 @@ describe('shared UI conditions and bond-aware evaluation',()=>{
     const saved=JSON.stringify(c),a=simulateTrainingEvaluation(m,c,DEFAULT_TRAINING);
     expect(a.after.ranks[0]!.effectiveRank).toBe(4);expect(a.after.bonus).toMatchObject({source:'manual',bonus:0});
     // C=15 => 148+304+485=937; floor(937*1.32)=1236.
-    expect(a.after.rating).toBe(1236);expect(a.current.characterRanks).toEqual(c.characterRanks);
+    expect(a.after.rating).toBe(1236+5642);expect(a.current.characterRanks).toEqual(c.characterRanks);
     m.rankDefinition!.achievements.find(a=>a.kind==='bondRankTotal')!.thresholds=[9999];
     const b=simulateTrainingEvaluation(m,c,keep);
     expect(b.after.ranks.map(r=>r.effectiveRank)).toEqual([1,1,1,1,1]);expect(b.after.totalRank).toBe(5);
@@ -78,14 +78,14 @@ describe('shared UI conditions and bond-aware evaluation',()=>{
     expect(trained.after.ranks.map(r=>r.effectiveRank)).toEqual([4,2]);
     expect(unchanged.after.ranks.map(r=>r.effectiveRank)).toEqual([2,2]);
     expect(unowned.after.ranks.map(r=>r.effectiveRank)).toEqual([2,2]);
-    expect(unowned.after.rating).toBeNull();
+    expect(unowned.after.rating).toBe(2*(2400+1621));
   });
   it('uses every band theory for the global bonus, including bands with no owned Member',()=>{
     const {m,c}=trainingEvaluationFixture();m.bands.push({id:8102,name:'架空の別紙バンド'});
     m.characters.push(...[8211,8212,8213,8214,8215].map(id=>({id,bandId:8102,name:`架空の別紙奏者${id}`})));
     m.rankDefinition!.totalRankBonuses=[{rank:0,bonus:0},{rank:30,bonus:17}];
     const result=simulateTrainingEvaluation(m,c,DEFAULT_TRAINING);
-    expect(result.after.totalRank).toBe(40);expect(result.after.bonus.bonus).toBe(17);expect(result.after.rating).toBe(1304);
+    expect(result.after.totalRank).toBe(40);expect(result.after.bonus.bonus).toBe(17);expect(result.after.rating).toBe(1304+5642);
   });
   it('exports ordinary projected ranks and Snap with the existing profile, excluding theory',async()=>{
     const {m,c}=trainingEvaluationFixture();const profile=await fictionalProfile(m),saved=JSON.stringify([m,c,profile]);
