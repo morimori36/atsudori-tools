@@ -51,7 +51,9 @@ test('pending candidate rarities remain distinct and character total stays pendi
     localStorage.setItem(mk,JSON.stringify(master));localStorage.setItem(ck,JSON.stringify(collection));
   },{master,collection,mk:CATALOG_STORAGE_KEY,ck:STORAGE_KEY});
   await page.reload();
-  await expect(page.locator('[data-rating-slot] .rarity-badge')).toHaveText(['レアリティ99','SR','R','R']);
+  const slots = page.locator('[data-rating-slot]');
+  await expect(slots.locator('[data-rating-role="member"] .rarity-badge')).toHaveText(['レアリティ99','SR','R','R']);
+  await expect(slots.locator('[data-rating-role="snap"] .rarity-badge')).toHaveText('SR');
   await expect(page.locator('[data-rating-character]')).toHaveCount(1);
   await expect(page.locator('.slot-rating')).toHaveCount(0);
   await expect(page.locator('.color-total')).toContainText('合計は保留');
