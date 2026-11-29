@@ -11,6 +11,7 @@ const s=(id:number,characterIds:number[],rarity=3,cardType=7,scoreBp=1000)=>({id
 it('selects member rarity before progression or import order',()=>{
   const out=selectByColor([m(101,201,2),m(102,201,4)],[]);
   expect(out[0]?.slots[0]?.member).toMatchObject({status:'selected',candidate:{id:102},provisional:false});
+  expect(out[0]?.slots.map(slot => slot.notices)).toEqual([[],[]]);
 });
 it('isolates band, color and character, reusing Snap across bands',()=>{
   const out=selectByColor([m(101,201),m(102,202,4,82),m(103,201,4,81,8)],[s(301,[201,202])]);
@@ -25,12 +26,20 @@ it('reuses a shared Snap for two characters in the same band and color', () => {
   const snaps = [s(301,[201,202])];
   const result = selectByColor(members,snaps);
   expect(snapIds(result[0]!.slots)).toEqual([301,301]);
+  for (const slot of result[0]!.slots) {
+    expect(slot.snap).toMatchObject({provisional:false});
+    expect(slot.notices).toEqual([]);
+  }
   expect(selectByColor([...members].reverse(),snaps)).toEqual(result);
 });
 it('pairs the higher score with the stronger member within one character', () => {
   const members = [{...m(101,201),preSnapStatTotal:1000},{...m(102,201),preSnapStatTotal:2000}];
   const result = selectByColor(members,[s(301,[201],3,7,200),s(302,[201],3,7,100)]);
   expect(snapIds(result[0]!.slots)).toEqual([302,301]);
+  for (const slot of result[0]!.slots) {
+    expect(slot.snap).toMatchObject({provisional:true});
+    expect(slot.notices.join('')).toContain('ゲーム内の割り当て順は未確認');
+  }
 });
 it('uses stable identity ties and preserves provisional notices',()=>{
   const a=selectByColor([m(102,201),m(101,201)],[s(302,[201]),s(301,[201])]);
@@ -106,7 +115,7 @@ it('ignores all Snap rarity orders, including unknown codes, and breaks score ti
   const snaps = [s(303,[201],4,7,900),s(302,[201],10,7,800),s(301,[201],99,7,900)];
   const result = selectByColor([m(101,201)],snaps);
   expect(result[0]!.slots[0]!.snap).toMatchObject({candidate:{id:301},provisional:true});
-  expect(result[0]!.slots[0]!.notices.join('')).toContain('実効補正順');
+  expect(result[0]!.slots[0]!.notices.join('')).toContain('ゲーム内の同点順位は未確認');
   expect(selectByColor([m(101,201)],[...snaps].reverse())).toEqual(result);
 });
 it.each([undefined,NaN,Infinity,-1,0.5,Number.MAX_SAFE_INTEGER+1])('rejects invalid or missing Snap score %s', scoreBp => {

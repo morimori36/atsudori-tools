@@ -35,6 +35,12 @@ it('evaluates a wholly Snap-only collection in both modes without member bonuses
   expect(result.before.rating).toBe(2*1035+262);
   expect(result.after.rating).toBe(2*1771+262);
   expect(result.before.colors[0]!.slots.every(slot=>slot.selection.member.status==='none' && !slot.input)).toBe(true);
+  for (const mode of [result.before, result.after]) {
+    const [color] = mode.colors;
+    expect(color!.provisional).toBe(false);
+    expect(summarizeBands(mode.colors)[0]!.provisional).toBe(false);
+    expect(color!.slots.every(slot => slot.selection.notices.length === 0)).toBe(true);
+  }
   expect(result.snaps).toHaveLength(2);
 });
 it.each(['rank','item','bonus','calculation'] as const)('does not invent a zero rating when %s is unavailable',kind=>{
