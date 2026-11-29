@@ -455,6 +455,8 @@ footer { overflow-wrap: anywhere; }
 .rating-slot-card-field { grid-row: 2; min-width: 0; overflow-wrap: anywhere; }
 .rating-slot-value { grid-row: 2; grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; }
 .rating-slot-value > span:first-child { display: block; }
+.rating-notices { text-align: end; margin-top: 4px; }
+.rating-notices .note-marker { color: var(--muted); }
 .rating-slot-notes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
 .rating-slot-notes:empty { display: none; }
 .rating-slot-notes .note-marker { min-height: 44px; padding-inline: 8px; text-decoration: underline; text-underline-offset: .18em; }

@@ -32,17 +32,18 @@ for (const width of [1280,390]) for (const snapCount of [1,3,4]) {
     await expect(page.locator('.color-total strong')).toHaveText(snapCount===1 ? '2,391' : '2,571');
     await expect(page.locator('.band-result .rating-total strong')).toHaveText(snapCount===1 ? '2,391' : '2,571');
     expect(await page.locator('[id]').evaluateAll(els => new Set(els.map(el=>el.id)).size===els.length)).toBe(true);
-    for (let i=0;i<3;i++) {
-      const marker = rows.nth(i).locator('.note-marker').first();
-      const target = await marker.getAttribute('aria-describedby');
-      await expect(page.locator('#'+target)).toHaveCount(1);
-      await marker.scrollIntoViewIfNeeded();
-      // Let scrolling finish before focus opens the tooltip (scroll dismisses it).
-      await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-      await marker.focus(); await expect(page.locator('#'+target)).toBeVisible();
-      await expect(page.locator('#'+target)).toContainText('各最大3枚');
-      await page.keyboard.press('Escape');
-    }
+    const marker = page.getByRole('button',{name:'暫定仕様の注記',exact:true});
+    await expect(marker).toHaveCount(1);
+    await expect(rows.locator('.note-marker')).toHaveCount(0);
+    const target = await marker.getAttribute('aria-describedby');
+    const tip = page.locator('#'+target);
+    await expect(tip).toHaveCount(1);
+    await marker.scrollIntoViewIfNeeded();
+    await marker.focus();
+    await expect(tip).toBeVisible();
+    await expect(tip.getByText('各最大3枚')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.locator('input[name=rating-mode][value=potential]').check();
     await expect(page.locator('.band-result .rating-total strong')).toHaveText(snapCount===1 ? '3,576' : '3,846');
