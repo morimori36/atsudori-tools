@@ -35,7 +35,7 @@ function choose<T extends { id: number; rarity: number }>(candidates: readonly T
   if (result.reason !== 'equal-rarity') return { status: 'ambiguous', candidates: result.candidates, reason: result.reason };
   return { status: 'selected', candidate: [...result.candidates].sort(provisionalCardOrder)[0]!, provisional: true };
 }
-export const snapScoreNotice = 'スナップは実効補正合計最大化（仮説E）、同点は装着前の表示P/T/V合計を加味し、それでも同点ならID順で選出する試験仕様です。ゲーム内仕様は未確定です。';
+export const snapScoreNotice = 'スナップはキャラクターごとに実効補正順で選出します。枠への割り当ては装着前の表示P/T/V合計とID順を使う暫定仕様です。';
 export interface SelectedSlot {
   characterId: number;
   member: Choice<MemberCandidate>;
@@ -54,9 +54,30 @@ export interface ColorSelection {
 }
 export const equalRarityNotice = '同レアリティの重複は暫定順で選出しています。ゲーム内の選出順は未確認です。';
 
-/** Member selection is unchanged; optimize only Snap assignments within each band/color. */
+const maxCardsPerCharacterColor = 3;
+
+/** Select Snap identities first, then pair them with the member slots using the existing tie policy. */
+function assignSnaps(slots: SelectedSlot[], candidates: SnapCandidate[]): void {
+  const snaps = candidates.sort((a, b) => b.scoreBp - a.scoreBp || provisionalCardOrder(a, b))
+    .slice(0, maxCardsPerCharacterColor).sort(provisionalCardOrder);
+  const memberId = (slot: SelectedSlot) => slot.member.status === 'selected' ? slot.member.candidate.id : Infinity;
+  const orderedSlots = [...slots].sort((a, b) => memberId(a) - memberId(b));
+  const weights = orderedSlots.map(({member}) => {
+    const stat = BigInt(member.status === 'selected' ? member.candidate.preSnapStatTotal ?? 0 : 0);
+    return [...snaps.map(snap => BigInt(snap.scoreBp) * stat),
+      ...Array<bigint>(slots.length - snaps.length).fill(0n)];
+  });
+  for (const [i, column] of maximumAssignment(weights).entries()) {
+    const snap = snaps[column];
+    if (!snap) continue;
+    const slot = orderedSlots[i]!;
+    slot.snap = { status: 'selected', candidate: snap, provisional: true };
+    slot.notices.push(snapScoreNotice);
+  }
+}
 export function selectByColor(
   members: readonly MemberCandidate[], snaps: readonly SnapCandidate[],
+  characters: readonly { id: number; bandId: number }[],
   policy: CollisionPolicy = provisionalHigherRarity,
 ): ColorSelection[] {
   if (new Set(members.map(m => m.id)).size !== members.length || new Set(snaps.map(s => s.id)).size !== snaps.length) {
@@ -64,58 +85,58 @@ export function selectByColor(
   }
   for (const snap of snaps) requireInteger(snap.scoreBp, 'スナップ scoreBp');
   for (const member of members) if (member.preSnapStatTotal !== undefined) requireInteger(member.preSnapStatTotal, 'メンバーのSnap適用前ステータス合計');
-  const groups = [...new Set(members.map(m => `${m.bandId}:${m.cardType}`))]
-    .map(key => key.split(':').map(Number) as [number, number]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return groups.map(([bandId, cardType]) => {
-    const matching = members.filter(m => m.bandId === bandId && m.cardType === cardType);
+  const bandByCharacter = new Map(characters.map(c => [c.id, c.bandId]));
+  const groups = new Map<string, {
+    bandId: number; cardType: number; characterId: number; members: MemberCandidate[]; snaps: SnapCandidate[];
+  }>();
+  const groupFor = (bandId: number, cardType: number, characterId: number) => {
+    const key = `${bandId}:${cardType}:${characterId}`;
+    const group = groups.get(key) ?? {bandId, cardType, characterId, members: [], snaps: []};
+    groups.set(key, group);
+    return group;
+  };
+  for (const member of members) groupFor(member.bandId, member.cardType, member.characterId).members.push(member);
+  for (const snap of snaps) {
+    for (const characterId of new Set(snap.characterIds)) {
+      const bandId = bandByCharacter.get(characterId);
+      if (bandId === undefined) throw new Error(`unknown character ${characterId}`);
+      groupFor(bandId, snap.cardType, characterId).snaps.push(snap);
+    }
+  }
+
+  const colors = new Map<string, ColorSelection>();
+  const orderedGroups = [...groups.values()].sort((a, b) =>
+    a.bandId - b.bandId || a.cardType - b.cardType || a.characterId - b.characterId);
+  for (const {bandId, cardType, characterId, members, snaps} of orderedGroups) {
     const slots: SelectedSlot[] = [];
-    for (const characterId of [...new Set(matching.map(m => m.characterId))].sort((a, b) => a - b)) {
-      const characterMembers = matching.filter(m => m.characterId === characterId);
-      let candidates = [...characterMembers].sort(provisionalCardOrder);
-      // Trial rule: three independent cards per character/color, regardless of equal rarity.
-      // Reuse the policy for each seat so unknown rarity orders still remain pending.
-      for (let seat = 0; seat < 3 && candidates.length; seat++) {
-        const member = choose(candidates, policy);
-        const notices = member.status === 'selected' && member.provisional ? [equalRarityNotice] : [];
-        if (characterMembers.length > 1) notices.push('同一キャラクター・同色はメンバーとスナップを各最大3枚とする試験仕様です。');
-        if (candidates.some(c => usesProvisionalRarity(c.rarity))) notices.push(provisionalRarityNotice);
-        slots.push({ characterId, member, snap: { status: 'none' }, issues: [], notices,
-          status: member.status === 'ambiguous' ? 'ambiguous' : 'resolved' });
-        if (member.status !== 'selected') break;
-        candidates = candidates.filter(c => c.id !== member.candidate.id);
-      }
+    let candidates = members.sort(provisionalCardOrder);
+    const addSlot = (member: Choice<MemberCandidate>, status: SelectedSlot['status'], notices: string[] = []) => {
+      slots.push({ characterId, member, snap: { status: 'none' }, issues: [], notices, status });
+    };
+    for (let seat = 0; seat < maxCardsPerCharacterColor && candidates.length; seat++) {
+      const member = choose(candidates, policy);
+      const notices = member.status === 'selected' && member.provisional ? [equalRarityNotice] : [];
+      if (members.length > 1) notices.push('同一キャラクター・同色はメンバーとスナップを各最大3枚とする試験仕様です。');
+      if (candidates.some(c => usesProvisionalRarity(c.rarity))) notices.push(provisionalRarityNotice);
+      addSlot(member, member.status === 'ambiguous' ? 'ambiguous' : 'resolved', notices);
+      if (member.status !== 'selected') break;
+      candidates = candidates.filter(c => c.id !== member.candidate.id);
     }
-    const allocation = slots.flatMap(slot => slot.member.status === 'selected' ? [{slot, member:slot.member.candidate}] : [])
-      .sort((a, b) => provisionalCardOrder(a.member, b.member));
-    const candidates = [...snaps].filter(s => s.cardType === cardType && allocation.some(({member}) => s.characterIds.includes(member.characterId)))
-      .sort(provisionalCardOrder);
-    const pending = slots.some(slot => slot.member.status !== 'selected');
-    // Hypothesis E: maximize total Snap score first. Only equal-score allocations
-    // maximize Σ(pre-Snap displayed P+T+V * Snap score), then stable ID order.
-    // BigInt scaling keeps the second objective strictly below one primary point.
-    // Incompatible edges are forbidden; no-Snap dummy columns have score zero.
-    const maxScore = candidates.reduce((v, snap) => Math.max(v, snap.scoreBp), 0);
-    const maxStat = allocation.reduce((v, {member}) => Math.max(v, member.preSnapStatTotal ?? 0), 0);
-    const primaryScale = BigInt(allocation.length) * BigInt(maxScore) * BigInt(maxStat) + 1n;
-    const weights = allocation.map(({member}) => [
-      ...candidates.map(snap => snap.characterIds.includes(member.characterId)
-        ? BigInt(snap.scoreBp) * (primaryScale + BigInt(member.preSnapStatTotal ?? 0)) : null),
-      ...allocation.map(() => 0n),
-    ]);
-    if (pending) {
-      for (const slot of slots) {
-        slot.status = slot.member.status === 'ambiguous' ? 'ambiguous' : 'unresolved';
-        slot.allocationReason = 'バンド・色内のメンバー選出が未確定のためスナップ割り当てを保留しています';
-      }
-    } else {
-      const assignment = maximumAssignment(weights);
-      for (const [i, {slot}] of allocation.entries()) {
-        const snap = candidates[assignment[i]!];
-        slot.snap = snap ? { status: 'selected', candidate: snap, provisional: true } : { status: 'none' };
-        slot.notices.push(snapScoreNotice);
-      }
+    const memberOrderPending = slots.some(slot => slot.status === 'ambiguous');
+    const possibleMemberCount = Math.min(members.length, maxCardsPerCharacterColor);
+    const snapCount = Math.min(snaps.length, maxCardsPerCharacterColor);
+    while (slots.length < snapCount) {
+      const pending = memberOrderPending && slots.length < possibleMemberCount;
+      addSlot({status: 'none'}, pending ? 'unresolved' : 'resolved');
+      if (pending) slots.at(-1)!.allocationReason = 'この枠のメンバー選出が未確定です';
     }
-    const status = slots.some(s => s.status === 'unresolved') ? 'unresolved' : slots.some(s => s.status === 'ambiguous') ? 'ambiguous' : 'resolved';
-    return { bandId, cardType, collisionPolicy: policy.id, slots, status };
-  });
+    assignSnaps(slots, snaps);
+    const key = `${bandId}:${cardType}`;
+    const color: ColorSelection = colors.get(key) ?? { bandId, cardType, collisionPolicy: policy.id, slots: [], status: 'resolved' };
+    color.slots.push(...slots);
+    if (slots.some(slot => slot.status === 'unresolved')) color.status = 'unresolved';
+    else if (color.status === 'resolved' && memberOrderPending) color.status = 'ambiguous';
+    colors.set(key, color);
+  }
+  return [...colors.values()];
 }

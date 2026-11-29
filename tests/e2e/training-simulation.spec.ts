@@ -31,8 +31,8 @@ for(const width of [1280,390,320])test(`five shared targets, modal keyboard, rec
   await expect(conditions.locator('.training-summary-group').nth(0).locator('dd')).toHaveText(['5','—','5','5']);
   await expect(conditions.locator('.training-summary-group').nth(1).locator('dt')).toHaveText('上限解放');
   await expect(conditions.locator('.training-summary-group').nth(1).locator('dd')).toHaveText('—');
-  const rating=page.locator('.band-result .rating-total strong');await expect(rating).toHaveText('645');
-  await page.getByRole('radio',{name:'育成後',exact:true}).check();await expect(rating).toHaveText('1,304');
+  const rating=page.locator('.band-result .rating-total strong');await expect(rating).toHaveText('2,280');
+  await page.getByRole('radio',{name:'育成後',exact:true}).check();await expect(rating).toHaveText('6,946');
   let dialog=await open(page);await expect(dialog.locator('select')).toHaveCount(5);
   await expect(dialog.locator('select').first()).toBeFocused();
   for(const select of await dialog.locator('select').all())await expect(select.locator('option')).toHaveText(['変更しない','1','2','3','4','5']);
@@ -65,7 +65,7 @@ for(const width of [1280,390,320])test(`five shared targets, modal keyboard, rec
   await page.keyboard.press('Escape');await page.getByLabel('育成条件を適用する',{exact:true}).check();
   const json=await output(page);expect(json.total).toBe(8);expect(json.ranks).toEqual({8201:4,8202:1,8203:1,8204:1,8205:1});expect(json.supports.map((s:{lv:number})=>s.lv)).toEqual([2,2]);
   await page.getByLabel('育成条件を適用する',{exact:true}).uncheck();
-  await nav(page,'rating');await expect(rating).toHaveText('1,304');await page.getByRole('radio',{name:'現在',exact:true}).check();await expect(rating).toHaveText('645');
+  await nav(page,'rating');await expect(rating).toHaveText('6,946');await page.getByRole('radio',{name:'現在',exact:true}).check();await expect(rating).toHaveText('2,280');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(await page.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),[CATALOG_STORAGE_KEY,STORAGE_KEY])).toEqual(saved);
   await page.reload();dialog=await open(page);await expect(dialog.locator('[data-training=trainingStage]')).toHaveValue('2');await expect(dialog.locator('[data-training=awakeningStage]')).toHaveValue('');await page.keyboard.press('Escape');

@@ -1,7 +1,7 @@
 import { catalogRankRules } from '../domain/character-rank/rules';
 import { estimateCharacterRanks } from '../domain/character-rank/estimate';
 import { resolveTotalRankBonus } from '../domain/character-rank/bonus';
-import { calculateRating, requireInteger } from '../domain/rating/calculate';
+import { calculateRating, calculateStandaloneSnapRating, requireInteger } from '../domain/rating/calculate';
 import type { RatingBreakdown, RatingInput } from '../domain/rating/calculate';
 import { selectByColor } from '../domain/selection/select';
 import type { SelectedSlot } from '../domain/selection/select';
@@ -15,7 +15,7 @@ export interface EvaluatedSlot {
   status: 'calculated' | 'pending';
   reasons: string[];
   input?: RatingInput;
-  result?: RatingBreakdown;
+  result?: Pick<RatingBreakdown, 'bandRating'> & Partial<Omit<RatingBreakdown, 'bandRating'>>;
   displaySource?: 'growth';
 }
 export interface EvaluatedColor {
@@ -95,8 +95,16 @@ export function evaluateCollection(master: Masterdata, collection: Collection, r
     if (selection.member.status === 'ambiguous') reasons.push('メンバーの同枠候補を確定できません');
     if (selection.snap.status === 'ambiguous') reasons.push('スナップの同枠候補を確定できません');
     if (selection.allocationReason) reasons.push(selection.allocationReason);
-    if (selection.status !== 'resolved' || selection.member.status !== 'selected') {
+    if (selection.status !== 'resolved') {
       return { selection, status: 'pending', reasons };
+    }
+    if (selection.member.status !== 'selected') {
+      if (selection.snap.status !== 'selected') return { selection, status: 'pending', reasons };
+      return {
+        selection: { ...selection, notices: [...selection.notices, 'スナップ単独の評価値は基礎値7,500を使う暫定式です。ランクとバンドアイテムの補正は適用しません。'] },
+        status: 'calculated', reasons,
+        result: { bandRating: calculateStandaloneSnapRating(selection.snap.candidate.scoreBp) },
+      };
     }
     // Read the selected metadata by its validated identity, never from imported derived fields.
     const candidate = selection.member.candidate;
@@ -129,7 +137,7 @@ export function evaluateCollection(master: Masterdata, collection: Collection, r
       return { selection, status: 'pending', reasons: [`計算入力を確認してください（${error instanceof Error ? error.message : String(error)}）`] };
     }
   };
-  const colors = selectByColor(members, snaps);
+  const colors = selectByColor(members, snaps, master.characters);
   return colors.map(color => {
     const slots = color.slots.map(evaluateSlot);
 
