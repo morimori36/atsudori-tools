@@ -35,7 +35,8 @@ function choose<T extends { id: number; rarity: number }>(candidates: readonly T
   if (result.reason !== 'equal-rarity') return { status: 'ambiguous', candidates: result.candidates, reason: result.reason };
   return { status: 'selected', candidate: [...result.candidates].sort(provisionalCardOrder)[0]!, provisional: true };
 }
-export const snapScoreNotice = 'スナップはキャラクターごとに実効補正順で選出します。枠への割り当ては装着前の表示P/T/V合計とID順を使う暫定仕様です。';
+const snapScoreTieNotice = '実効補正が同点のスナップはID順を使います。ゲーム内の同点順位は未確認です。';
+const snapAssignmentNotice = '複数の枠への割り当てには装着前の表示P/T/V合計とID順を使います。ゲーム内の割り当て順は未確認です。';
 export interface SelectedSlot {
   characterId: number;
   member: Choice<MemberCandidate>;
@@ -67,12 +68,16 @@ function assignSnaps(slots: SelectedSlot[], candidates: SnapCandidate[]): void {
     return [...snaps.map(snap => BigInt(snap.scoreBp) * stat),
       ...Array<bigint>(slots.length - snaps.length).fill(0n)];
   });
+  const hasAlternativeAssignments = orderedSlots.length > 1
+    && orderedSlots.some(slot => slot.member.status === 'selected');
   for (const [i, column] of maximumAssignment(weights).entries()) {
     const snap = snaps[column];
     if (!snap) continue;
     const slot = orderedSlots[i]!;
-    slot.snap = { status: 'selected', candidate: snap, provisional: true };
-    slot.notices.push(snapScoreNotice);
+    const hasScoreTie = candidates.some(candidate => candidate.id !== snap.id && candidate.scoreBp === snap.scoreBp);
+    slot.snap = { status: 'selected', candidate: snap, provisional: hasScoreTie || hasAlternativeAssignments };
+    if (hasScoreTie) slot.notices.push(snapScoreTieNotice);
+    if (hasAlternativeAssignments) slot.notices.push(snapAssignmentNotice);
   }
 }
 export function selectByColor(
@@ -116,7 +121,6 @@ export function selectByColor(
     for (let seat = 0; seat < maxCardsPerCharacterColor && candidates.length; seat++) {
       const member = choose(candidates, policy);
       const notices = member.status === 'selected' && member.provisional ? [equalRarityNotice] : [];
-      if (members.length > 1) notices.push('同一キャラクター・同色はメンバーとスナップを各最大3枚とする試験仕様です。');
       if (candidates.some(c => usesProvisionalRarity(c.rarity))) notices.push(provisionalRarityNotice);
       addSlot(member, member.status === 'ambiguous' ? 'ambiguous' : 'resolved', notices);
       if (member.status !== 'selected') break;
