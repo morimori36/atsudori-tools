@@ -310,7 +310,7 @@ export function mountApp(root: HTMLElement): void {
                 : `<span class="pending-pill">${slot.selection.status === 'resolved' ? '入力待ち' : '選出未確定'}</span>`}</div>
               <div class="rating-slot-card-field" data-rating-role="member"><h5>メンバー</h5>${choice(slot.selection.member, 'members')}</div>
               <div class="rating-slot-card-field" data-rating-role="snap"><h5>スナップ</h5>${choice(slot.selection.snap, 'snaps')}</div>
-              <div class="rating-slot-notes">${noteMarker(slot.reasons, key + '-pending', '計算待ちの理由')}${noteMarker(slot.selection.notices, key, '暫定選出の注記')}</div>
+              <div class="rating-slot-notes">${noteMarker(slot.reasons, key + '-pending', '計算待ちの理由')}</div>
             </section>`;
           }).join('')}
         </section>

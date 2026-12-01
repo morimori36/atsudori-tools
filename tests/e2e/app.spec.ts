@@ -6,19 +6,6 @@ import {readFile} from 'node:fs/promises';
 import {syntheticCatalog,syntheticCollection} from '../helpers/synthetic';
 import {fictionalCatalog} from '../helpers/rank-rules';
 import {CATALOG_STORAGE_KEY,STORAGE_KEY} from '../../src/storage/local';
-test('provisional selection notices remain available by hover and keyboard',async({page})=>{
-  const m=syntheticCatalog(),c=syntheticCollection(m);
-  m.members.push({...m.members[0]!,id:8302,title:'別の架空カード'});
-  m.snaps.push({...m.snaps[0]!,id:8504,title:'別の架空Snap'});
-  c.members.push({...c.members[0]!,cardId:8302});c.snaps.push({...c.snaps[0]!,supportCardId:8504});
-  await tab(page,'exchange');await page.locator('#catalog-import').setInputFiles(file('ties.json',m));await expect(page.getByText('マスタをImportしました', {exact:true})).toBeVisible();
-  await tab(page,'exchange');await page.locator('#import-file').setInputFiles(file('ties-owned.json',c));await expect(page.getByText('所持データをImportしました', {exact:true})).toBeVisible();
-  await tab(page,'rating');const tip=page.locator('.selection-tooltip').first();
-  await expect(tip).toBeHidden();await page.locator('.note-marker').first().hover();
-  await expect(tip).toBeVisible();await expect(tip).toContainText('ゲーム内の選出順は未確認');
-  await page.keyboard.press('Escape');await expect(tip).toBeHidden();
-  await page.locator('.note-marker').first().focus();await expect(tip).toBeVisible();
-});
 const file=(name:string,value:unknown)=>({name,mimeType:'application/json',buffer:Buffer.from(typeof value==='string'?value:JSON.stringify(value))});
 async function tab(page:Page,name:string):Promise<void>{await chooseScreen(page, page.locator('nav [data-tab="'+name+'"]'));}
 async function openRank(page:Page,id=8201):Promise<void>{
@@ -169,7 +156,7 @@ test('static subpath serves assets, schemas and all license notices',async({page
   }
   await expect(page.locator('footer')).toContainText('非公式');
 });
-test('mobile width supports data entry, results and notices without body overflow',async({page})=>{
+test('mobile width supports data entry and results without body overflow',async({page})=>{
   await page.setViewportSize({width:390,height:844});await catalog(page);await collection(page);
   for(const name of ['rating','members','progress','exchange','manual']){
     await tab(page,name);

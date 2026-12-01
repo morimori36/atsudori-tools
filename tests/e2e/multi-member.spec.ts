@@ -32,23 +32,7 @@ for (const width of [1280,390]) for (const snapCount of [1,3,4]) {
     await expect(page.locator('.color-total strong')).toHaveText(snapCount===1 ? '2,391' : '2,571');
     await expect(page.locator('.band-result .rating-total strong')).toHaveText(snapCount===1 ? '2,391' : '2,571');
     expect(await page.locator('[id]').evaluateAll(els => new Set(els.map(el=>el.id)).size===els.length)).toBe(true);
-    for (let i=0;i<3;i++) {
-      const marker = rows.nth(i).getByRole('button', {name:'暫定選出の注記'});
-      if (i >= snapCount && i !== 2) {
-        await expect(marker).toHaveCount(0);
-        continue;
-      }
-      const target = await marker.getAttribute('aria-describedby');
-      await expect(page.locator('#'+target)).toHaveCount(1);
-      await marker.scrollIntoViewIfNeeded();
-      // Let scrolling finish before focus opens the tooltip (scroll dismisses it).
-      await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-      await marker.focus(); await expect(page.locator('#'+target)).toBeVisible();
-      await expect(page.locator('#'+target)).toContainText(
-        i === 2 ? 'ゲーム内の選出順は未確認' : 'ゲーム内の割り当て順は未確認',
-      );
-      await page.keyboard.press('Escape');
-    }
+    await expect(page.locator('.note-marker')).toHaveCount(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.locator('input[name=rating-mode][value=potential]').check();
     await expect(page.locator('.band-result .rating-total strong')).toHaveText(snapCount===1 ? '3,576' : '3,846');
@@ -81,8 +65,18 @@ test('pending reasons have separate tooltip IDs for each card of the same charac
   for(let i=0;i<3;i++) {
     const marker=rows.nth(i).getByRole('button',{name:'計算待ちの理由'}), target=await marker.getAttribute('aria-describedby');
     await expect(page.locator('#'+target)).toHaveCount(1);
-    await marker.focus();await expect(page.locator('#'+target)).toContainText('アイテムに未設定');
+    const tip = page.locator('#'+target);
+    if (i === 0) {
+      await marker.hover();
+      await expect(tip).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(tip).toBeHidden();
+    }
+    await marker.focus();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText('アイテムに未設定');
     await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
   }
   expect(await page.locator('[id]').evaluateAll(els=>new Set(els.map(el=>el.id)).size===els.length)).toBe(true);
 });
