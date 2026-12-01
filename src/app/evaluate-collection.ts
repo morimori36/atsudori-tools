@@ -101,7 +101,7 @@ export function evaluateCollection(master: Masterdata, collection: Collection, r
     if (selection.member.status !== 'selected') {
       if (selection.snap.status !== 'selected') return { selection, status: 'pending', reasons };
       return {
-        selection: { ...selection, notices: [...selection.notices, 'スナップ単独の評価値は基礎値7,500を使う暫定式です。ランクとバンドアイテムの補正は適用しません。'] },
+        selection,
         status: 'calculated', reasons,
         result: { bandRating: calculateStandaloneSnapRating(selection.snap.candidate.scoreBp) },
       };
