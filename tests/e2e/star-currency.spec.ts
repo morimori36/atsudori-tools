@@ -14,16 +14,18 @@ async function seed(page:Page) {
   await expect(page.getByText('マスタをImportしました',{exact:true})).toBeVisible();
   await page.locator('#import-file').setInputFiles(file(collection));
   await expect(page.getByText('所持データをImportしました',{exact:true})).toBeVisible();
-  await chooseScreen(page,page.locator('nav [data-tab=star-budget]'));
+  await chooseScreen(page,page.locator('nav [data-tab=resources]'));
+  await page.locator('[data-controls=star-budget] summary').click();
+  await page.locator('[data-key=weekly] > summary').click();
   return {master,collection};
 }
 for(const width of [320,375,390,1280])for(const theme of ['light','dark'])test(`currency comparison ${width} ${theme}`,async({page})=>{
   await page.setViewportSize({width,height:900});await seed(page);
   await page.getByLabel('表示テーマ').selectOption(theme);
-  const metric=(key:string)=>page.locator(`[data-budget-metric=${key}] td`).first();
+  const metric=(key:string)=>page.locator('[data-week] tbody tr:first-child td').nth(3+['free-supply','paid-supply','free-balance','paid-balance'].indexOf(key));
   await expect(metric('free-supply')).toHaveText('90');await expect(metric('paid-supply')).toHaveText('40');
   await expect(metric('free-balance')).toHaveText('0');await expect(metric('paid-balance')).toHaveText('-20');
-  await expect(page.locator('.budget-interpretation')).toContainText('ガチャ支出は含みません');
+  await expect(page.locator('[data-week]')).toContainText('ガチャ費を除く');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   const before=await page.evaluate(k=>localStorage.getItem(k),STORAGE_KEY);
   await page.reload();await expect(metric('paid-balance')).toHaveText('-20');
@@ -33,9 +35,9 @@ test('failed save retains split results and damaged catalog/collection stay prot
   await seed(page);
   const before=await page.evaluate(k=>localStorage.getItem(k),STORAGE_KEY);
   await page.evaluate(key=>{const set=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===key)throw Error('quota');set.call(this,k,v);};},STORAGE_KEY);
-  await page.locator('[name=selected-crystal-luck]').uncheck();
-  await expect(page.locator('[data-budget-result-state]')).toBeVisible();
-  await expect(page.locator('[data-budget-metric=paid-balance] td').first()).toHaveText('-20');
+  await page.locator('[name=star-crystal-luck]').uncheck();
+  await expect(page.locator('.resource-message')).toBeVisible();
+  await expect(page.locator('[data-week] tbody tr:first-child td').nth(6)).toHaveText('-20');
   expect(await page.evaluate(k=>localStorage.getItem(k),STORAGE_KEY)).toBe(before);
   await page.reload();
   await chooseScreen(page,page.locator('nav [data-tab=exchange]'));
@@ -44,7 +46,7 @@ test('failed save retains split results and damaged catalog/collection stay prot
   await page.locator('#catalog-import').setInputFiles(file(invalid));
   expect(await page.evaluate(k=>localStorage.getItem(k),CATALOG_STORAGE_KEY)).toBe(raw);
   await page.evaluate(k=>localStorage.setItem(k,'broken'),STORAGE_KEY);await page.reload();
-  await chooseScreen(page,page.locator('nav [data-tab=star-budget]'));
-  await expect(page.locator('[name="scenario.rank"]')).toBeDisabled();
+  await chooseScreen(page,page.locator('nav [data-tab=resources]'));
+  await expect(page.locator('[name="rank"]')).toBeDisabled();
   expect(await page.evaluate(k=>localStorage.getItem(k),STORAGE_KEY)).toBe('broken');
 });

@@ -51,18 +51,18 @@ try {
       },fixture);
       await page.goto(`${url}#economy`); await page.reload();
       await page.getByLabel('表示テーマ').selectOption(theme);
-      await page.locator('[data-economy-resource]').first().waitFor({state:'attached'});
+      await page.locator('[data-economy-resource], [data-key^=material-]').first().waitFor({state:'attached'});
       if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('Page overflow');
       const name = `${version}-${width}-${theme}`;
       await page.screenshot({path:join(output,`${name}-overview.png`)});
-      await page.locator('.economy-results').screenshot({path:join(output,`${name}-results.png`),style:'.site-header {visibility:hidden!important}'});
+      await page.locator('.economy-results, [data-materials]').screenshot({path:join(output,`${name}-results.png`),style:'.site-header {visibility:hidden!important}'});
       const editor = page.getByRole('button',{name:'試算条件を編集'});
       if(await editor.count()){
         await editor.click();
         await page.getByRole('dialog',{name:'試算条件'}).waitFor();
         await page.screenshot({path:join(output,`${name}-conditions.png`)});
       }else{
-        await page.locator('.economy-conditions').screenshot({path:join(output,`${name}-conditions.png`),style:'.site-header {visibility:hidden!important}'});
+        await page.locator('.economy-conditions, .resource-controls').screenshot({path:join(output,`${name}-conditions.png`),style:'.site-header {visibility:hidden!important}'});
       }
       await page.close();
     }

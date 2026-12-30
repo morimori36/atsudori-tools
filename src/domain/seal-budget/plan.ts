@@ -12,6 +12,7 @@ export function calculatePlannedSeals(
   const d = validateSealBudgetDefinition(definition), s = validateSealBudgetScenario(scenario, d);
   const benefits = d.planBenefits?.[plan];
   const notes = new Set<string>();
+  const limits=new Set<string>();
   let unavailable = false;
   const count = (kind: 'paid' | 'event'): 0 | 1 | 2 => {
     const requested = s[kind] ?? 0;
@@ -23,7 +24,9 @@ export function calculatePlannedSeals(
     }
     if (requested > limit) {
       unavailable = true;
-      notes.add(`${kind === 'paid' ? 'アワーノーツ' : 'イベント'}有償ガチャは選択パスの上限を超える分を除外`);
+      const reason=`${kind === 'paid' ? 'アワーノーツ' : 'イベント'}有償ガチャは選択パスの上限を超える分を除外`;
+      notes.add(reason);
+      limits.add(reason);
     }
     return Math.min(requested, limit) as 0 | 1 | 2;
   };
@@ -67,5 +70,5 @@ export function calculatePlannedSeals(
   if ([result.totalIncome, result.balance, ...result.income.flatMap(g => [g.draws, g.total])]
     .some(n => !Number.isFinite(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER)) throw new Error('ガチャ計画の計算範囲を超えています');
   result.notes = [...new Set([...result.notes, ...notes])];
-  return {seals: result, paidDraws, freeBenefits, unavailable, planNotes: [...notes]};
+  return {seals: result, paidDraws, freeBenefits, unavailable, hasUnknown:result.notes.some(n=>!limits.has(n)), planNotes: [...notes]};
 }

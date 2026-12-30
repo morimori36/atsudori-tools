@@ -19,7 +19,7 @@ export function createCharacterExpView(master:Masterdata,collection:Collection,s
   const valid=(value:string)=>/^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))&&master.characterRankLevels.includes(Number(value));
   const targetError='マスタに登録された合法ランクを入力してください。';
   return {
-    targetMarkup:`<div class="exp-target"><label class="field" for="exp-target"><span>目標キャラランク</span><input id="exp-target" type="number" inputmode="numeric" min="1" step="1" data-exp-target value="${escape(raw)}" aria-invalid="${!valid(raw)}" aria-describedby="exp-target-error"></label><p id="exp-target-error" role="alert">${valid(raw)?'':targetError}</p></div>`,
+    targetMarkup:`<div class="exp-target"><label class="field" for="exp-target"><span>目標キャラランク</span><input form="exp-goal-form" id="exp-target" type="number" inputmode="numeric" min="1" step="1" data-exp-target value="${escape(raw)}" aria-invalid="${!valid(raw)}" aria-describedby="exp-target-error"></label><p id="exp-target-error" role="alert">${valid(raw)?'':targetError}</p></div>`,
     summary(id:number,theoryMarkup:string) {
       const result=goalResult(id);
       const recovery:ExpResult<number>=protectedData?{status:'pending',reason:'保存データを保護中です。JSON Import / Exportで復旧してください。'}:scenarios.recoverable(id);

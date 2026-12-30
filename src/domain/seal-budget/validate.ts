@@ -1,3 +1,4 @@
+import {receipt,monthlyLimit} from '../exchanges.ts';
 import type { Masterdata } from '../../data/catalog/model';
 import { strictObject } from '../../data/json.ts';
 import { GACHA_KINDS } from './model.ts';
@@ -30,13 +31,13 @@ export function validateSealBudgetDefinition(value: unknown): SealBudgetDefiniti
  const d = strictObject(value, 'sealBudgetDefinition', ['version', 'revision', 'gachas', 'products', 'pools', 'cards', 'planBenefits'], ['version', 'revision', 'gachas', 'products']);
  if (d.version !== 3) throw new Error('現行のシール予算定義v3を含むマスタを再Importしてください。旧定義・未知の形式は対応していません');
  const products = rows(d.products, 200).map(v => {
-  const r = strictObject(v, 'product', ['id', 'name', 'tiers']);
+  const r = strictObject(v, 'product', ['id', 'name', 'tiers','receipt'],['id','name','tiers']);
   const tiers = rows(r.tiers, 20).map(v => {
    const t = strictObject(v, 'tier', ['sealCost', 'monthlyLimit']);
    return {sealCost: number(t.sealCost), monthlyLimit: number(t.monthlyLimit)};
   });
   if (!tiers.length) return fail();
-  return {id: id(r.id), name: name(r.name), tiers};
+  return {id: id(r.id), name: name(r.name), ...receipt(r.receipt), tiers};
  });
  unique(products.map(p => p.id));
  const baseKeys = ['id', 'name', 'draws', 'periodDays', 'pointsPerDraw', 'sealsPerPoint', 'paidStarsPerDraw'];
@@ -128,11 +129,23 @@ export function sealBudgetIssues(master: Masterdata, definition = master.sealBud
  return issues;
 }
 export function validateSealBudgetScenario(value:unknown,definition?:SealBudgetDefinition):SealBudgetScenario {
- const s=strictObject(value,'sealBudgetScenario',['cm','pass','eventFree','paid','event','selectedProducts'],['cm','pass','paid','selectedProducts']);
+ const s=strictObject(value,'sealBudgetScenario',['cm','pass','eventFree','paid','event','selectedProducts','partialExchanges'],['cm','pass','paid','selectedProducts']);
  if(typeof s.cm!=='boolean'||typeof s.pass!=='boolean'||![0,1,2].includes(s.paid as number))return fail();
  if(s.eventFree!==undefined && typeof s.eventFree!=='boolean')return fail();
  if(s.event!==undefined && ![0,1,2].includes(s.event as number))return fail();
  const selectedProducts=rows(s.selectedProducts,200).map(id);unique(selectedProducts);
  if(definition && selectedProducts.some(id=>!definition.products.some(p=>p.id===id)))fail();
- return {cm:s.cm,pass:s.pass,...(s.eventFree===undefined?{}:{eventFree:s.eventFree}),paid:s.paid as 0|1|2,...(s.event===undefined?{}:{event:s.event as 0|1|2}),selectedProducts};
+ const partial=s.partialExchanges===undefined?undefined:rows(s.partialExchanges,200).map(v=>{
+   const row=strictObject(v,'partialExchange',['id','count']);
+   const key=id(row.id),count=positive(row.count);
+   if(!selectedProducts.includes(key))return fail();
+   if(definition){
+     const product=definition.products.find(p=>p.id===key)!;
+     const max=monthlyLimit(product);
+     if(max===null||count>max)throw Error(product.name+'の一部交換回数を月上限内に修正してください');
+   }
+   return {id:key,count};
+ });
+ if(partial)unique(partial.map(p=>p.id));
+ return {...(partial?{partialExchanges:partial}:{}),cm:s.cm,pass:s.pass,...(s.eventFree===undefined?{}:{eventFree:s.eventFree}),paid:s.paid as 0|1|2,...(s.event===undefined?{}:{event:s.event as 0|1|2}),selectedProducts};
 }

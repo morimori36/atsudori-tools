@@ -232,3 +232,17 @@ collection v1の任意 `supplyConditions` は `lbPerDay`（非負の安全な整
 
 
 ガチャ計画のパス選択は`collection.starBudgetScenario.passPlan`だけを共有します。外部`sealBudgetDefinition.planBenefits`はプラン別の無料特典（既存ガチャ／任意pool参照）、有償回数上限と根拠を任意追加します。旧catalog・collectionはそのまま受理し、未確認の特典を推測せず、読込・Exportで既定値を追加しません。新項目を知らない旧アプリへの逆Importは非対応です。[統合計算と特典の契約](seal-budget.md#共通ガチャ計画とスター収支)を参照してください。
+
+## リソース試算の任意項目
+
+catalog v1 の `starBudgetDefinition.products[]` と `sealBudgetDefinition.products[]` に `receipt` を追加できます。全価格段階で同じ1回分の受取内容を指定します。
+
+| 項目 | 指定の意味 |
+|---|---|
+| `receipt` 省略 | 受取情報が不明。費用は既知分を計上し、選択時に素材供給への未反映を表示 |
+| `receipt.resourceId` | 素材定義に存在するID。育成素材の対象外と分かる商品は明示的な `null` |
+| `receipt.quantity` | 1回分の正の安全な整数。単位は対応する素材と同じ |
+
+collection v1 の `sealBudgetScenario.partialExchanges` は任意の配列です。例として `[{"id":"paper","count":3}]` は、選択済みの紙を月3回だけ交換します。IDは `selectedProducts` に含め、重複させません。回数は正の安全な整数で、判明した月上限の合計以下です。価格は定義順に適用します。マスタ変更で指定が上限を超える場合は登録を拒否します。旧マスタのまま回数を修正し、再登録してください。
+
+画面で上限を指定すると部分指定を取り除き、選択だけを残します。0回は選択・部分指定の両方から除きます。部分指定がない選択は従来どおり全交換です。追加項目を含むJSONは旧版の厳密な取込検証では拒否される場合があります。試用前のJSONを残してください。

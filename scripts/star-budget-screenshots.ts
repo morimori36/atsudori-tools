@@ -52,18 +52,20 @@ try {
       },version === 'before' && legacyArena ? beforeFixture : fixture);
       await page.goto(`${url}#star-budget`); await page.reload();
       await page.getByLabel('表示テーマ').selectOption(theme);
+      const weekly=page.locator('[data-key=weekly] > summary');
+      if(await weekly.count())await weekly.click();
       await page.locator('[data-budget-balance=premium]').waitFor();
       await page.evaluate(() => window.scrollTo({top:0, behavior:'instant'}));
       const name = `${version}-${width}-${theme}`;
       await page.screenshot({path:join(output,`${name}-overview.png`)});
-      await page.locator('[data-budget-results]').screenshot({path:join(output,`${name}-results.png`), style:'.site-header { visibility: hidden !important; }'});
-      const comparison = page.locator('.budget-comparison-scroll');
+      await page.locator('[data-budget-results], [data-week]').screenshot({path:join(output,`${name}-results.png`), style:'.site-header { visibility: hidden !important; }'});
+      const comparison = page.locator('.budget-comparison-scroll, [data-week] .resource-scroll');
       if (width === 390 && await comparison.count()) {
         await comparison.evaluate(el => {el.scrollLeft=el.scrollWidth;});
-        await page.locator('[data-budget-results]').screenshot({path:join(output,`${name}-results-right.png`), style:'.site-header { visibility: hidden !important; }'});
+        await page.locator('[data-budget-results], [data-week]').screenshot({path:join(output,`${name}-results-right.png`), style:'.site-header { visibility: hidden !important; }'});
         await comparison.evaluate(el => {el.scrollLeft=0;});
       }
-      await page.locator('.budget-form-body').screenshot({path:join(output,`${name}-conditions.png`), style:'.site-header { visibility: hidden !important; }'});
+      await page.locator('.budget-form-body, .resource-controls').screenshot({path:join(output,`${name}-conditions.png`), style:'.site-header { visibility: hidden !important; }'});
       await page.close();
     }
   }

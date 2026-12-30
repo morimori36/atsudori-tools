@@ -1,192 +1,229 @@
-import { EVENT_INTERVAL_DAYS } from '../domain/supply-assumptions';
-import type { Masterdata } from '../data/catalog/model';
-import type { Collection } from '../storage/collection';
-import type { TrainingSettingsStore } from '../storage/training-settings';
-import type { Certainty } from '../domain/economy/model';
-import { defaultSupplyConditions } from '../domain/economy/model';
-import { validateSupplyConditions } from '../domain/economy/validate';
-import { defaultStarBudgetScenario } from '../domain/star-budget/model';
-import { simulateEconomy } from '../app/economy-simulation';
-import { trainingSettingsMarkup, bindTrainingSettings } from './training-settings';
-import { uiNumberField, uiCheckbox } from './form-patterns';
-import './form-patterns.css';
-import { resourcesForDisplay } from './resource-order';
+import type {Masterdata} from '../data/catalog/model';
+import type {Collection} from '../storage/collection';
+import type {TrainingSettingsStore} from '../storage/training-settings';
+import {defaultSupplyConditions} from '../domain/economy/model';
+import {defaultStarBudgetScenario} from '../domain/star-budget/model';
+import type {PassPlan,ProductId} from '../domain/star-budget/model';
+import {defaultSealBudgetScenario} from '../domain/seal-budget/model';
+import {monthlyLimit} from '../domain/exchanges';
+import {simulateResources} from '../app/resources';
+import type {ResourceResult} from '../app/resources';
+import {trainingSettingsMarkup} from './training-settings';
+import {escape as esc} from './collection-card';
+import {num,monthlyResults,materialResults,weeklyResults} from './resource-results';
 
-const esc=(v:unknown)=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
-const num=(v:number|null)=>v===null?'未確認':v.toLocaleString('ja-JP',{maximumFractionDigits:3});
-type Simulation = ReturnType<typeof simulateEconomy>;
-type MaterialRow = Simulation['rows'][number];
+const check=(name:string,label:string,on:boolean)=>`<label class="resource-check"><input name="${name}" type="checkbox" ${on?'checked':''}><span>${label}</span></label>`;
+const field=(name:string,label:string,value?:number|null)=>`<label class="resource-field">${esc(label)}<input name="${name}" inputmode="numeric" type="text" value="${value??''}" placeholder="未設定"></label>`;
+function controls(master:Masterdata,c:Collection) {
+  const star=c.starBudgetScenario??defaultStarBudgetScenario(),seal=c.sealBudgetScenario??defaultSealBudgetScenario();
+  const supply=c.supplyConditions??defaultSupplyConditions();
+  const scores=new Set(master.supplyDefinition?.lives.filter(l=>l.mode==='play').map(l=>l.scoreRank));
+  if(supply.scoreRank)scores.add(supply.scoreRank);
+  const draws=(name:'paid'|'event',label:string)=>`<label class="resource-field">${label}<select name="${name}">${[0,1,2].map(i=>`<option value="${i}" ${(seal[name]??0)===i?'selected':''}>${i}回 / 日</option>`).join('')}</select></label>`;
+  return `<h2>購入と支出</h2>
+    ${check('eventPremium','イベントミッション Premium',star.eventPremium)}
+    ${check('seasonPremium','シーズンミッション Premium',star.seasonPremium)}
+    <details open data-controls="seal-budget"><summary>ガチャ・シール交換</summary>
+    ${master.sealBudgetDefinition?`${check('cm','CMガチャ',seal.cm)}${check('pass','パスガチャ無料分',seal.pass)}${check('eventFree','イベントガチャ無料分<small>Premium特典。ガチャPtは付与されません。</small>',!!seal.eventFree)}
+    ${draws('paid','通常の有償ガチャ')}${draws('event','イベント有償ガチャ')}
+    <h3>シール交換 ／ 月</h3>
+    ${master.sealBudgetDefinition.products.map(p=>{
+      const max=monthlyLimit(p),on=seal.selectedProducts.includes(p.id);
+      const count=on?(seal.partialExchanges?.find(e=>e.id===p.id)?.count??max):0;
+      const label=esc(p.name)+`<small>${p.receipt?'受取 '+num(p.receipt.quantity)+' ／ ':''}${p.tiers.map(t=>num(t.sealCost)+'シール × '+num(t.monthlyLimit)+'回').join(' ＋ ')}</small>`;
+      return `<div class="exchange-row">${check('seal-'+p.id,label,on)}
+        ${max!==null&&max>1?`<label class="exchange-count" ${on?'':'hidden'}><input type="text" inputmode="numeric" aria-label="${esc(p.name)}の交換回数" name="count-${p.id}" value="${count}" data-max="${max}"> / ${num(max)}回</label>`:''}
+        <small data-cost="${p.id}"></small></div>`;
+    }).join('')}`:'シール予算定義を含むマスタを登録してください。'}</details>
+    <details data-controls="star-budget"><summary>スター交換 ／ 週</summary>
+    ${master.starBudgetDefinition?.products.map(p=>`<div class="exchange-row">${check('star-'+p.id,esc(p.name)+`<small>${p.receipt?'受取 '+num(p.receipt.quantity)+' ／ ':''}${p.tiers.map(t=>num(t.starCost.value)+'スター × '+num(t.weeklyLimit.value)+'回').join(' ＋ ')}</small>`,star.selectedProducts.includes(p.id))}
+      <small data-weekly="${p.id}"></small></div>`).join('')??'スター予算定義を含むマスタを登録してください。'}</details>
+    <details data-controls="economy"><summary>ランク・イベント・日常供給</summary>
+    ${field('rank','T.G.Wランク',c.tgwRank)}${field('story','ストーリー付きイベント（%）',star.storyEventPercent)}
+    ${field('lb','LB消費量 / 日',supply.lbPerDay)}
+    <label class="resource-field">スコアランク<select name="scoreRank"><option value="">未設定</option>${[...scores].map(r=>`<option ${supply.scoreRank===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
+    ${master.bands.map(b=>field('band-'+b.id,b.name+' 練習Lv',supply.studioLevels.find(x=>x.bandId===b.id)?.level)).join('')}</details>`;
+}
 
-const quantities = ['必要量', '現在庫', '不足量', '日平均供給', '充足日数'] as const;
-const certaintyLabels: Record<Certainty, string> = {confirmed:'平均',expected:'抽選期待値',estimated:'イベント推計'};
-const clearance = (row: MaterialRow) => row.status==='unreachable'?'現在の条件では充足不可':num(row.clearanceDays)+'日';
-const previousResult = '入力は未反映です。変更前の条件による結果です。';
-
-function materialResults(rows: MaterialRow[]): string {
- const rowValues = (row: MaterialRow) => [
-  num(row.required),
-  num(row.stock),
-  num(row.shortage),
-  num(row.dailySupply),
-  clearance(row),
- ];
- if(!rows.length)return '<p class="ui-help">試算対象の素材がありません。素材定義を含むマスタをImportしてください。</p>';
- return `<div class="economy-table-wrap" role="region" aria-label="素材別の充足日数の比較表" tabindex="0">
-  <table class="economy-table"><caption class="sr-only">素材ごとの必要量・在庫・供給と充足日数</caption>
-  <thead><tr>${['素材',...quantities].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
-  <tbody>${rows.map(row=>`<tr data-economy-resource="${esc(row.resource.id)}"><th scope="row">${esc(row.resource.name)}</th>${rowValues(row).map(value=>`<td>${value}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-  <ul class="economy-materials" role="list" aria-label="素材別の充足日数">${rows.map(row=>{
-   const values=rowValues(row);
-   return `<li><div class="economy-material-heading"><h3>${esc(row.resource.name)}</h3><strong><span class="sr-only">充足日数 </span>${values[4]}</strong></div>
-   <dl>${[2,3,0,1].map(index=>`<div><dt>${quantities[index]}</dt><dd>${values[index]}</dd></div>`).join('')}</dl></li>`;
-  }).join('')}</ul>`;
+type Draft=Map<string,string|boolean>;
+/** Apply only touched controls, retaining omitted fields and unrelated updates. */
+export function applyResourceDraft(master:Masterdata,collection:Collection,draft:Draft) {
+  const next={...collection};
+  for(const [key,value] of draft){
+    const integer=(min:number,max=Number.MAX_SAFE_INTEGER)=>{
+      if(!/^\d+$/.test(String(value))||Number(value)<min||Number(value)>max||!Number.isSafeInteger(+value))
+        throw Error(max===Number.MAX_SAFE_INTEGER?min+'以上の整数を入力してください。':'0〜'+max+'の整数を入力してください。');
+      return Number(value);
+    };
+    if(key==='rank'){
+      if(value==='')delete next.tgwRank;else next.tgwRank=integer(1);
+    }else if(key==='lb'||key==='scoreRank'||key.startsWith('band-')){
+      const s=next.supplyConditions=structuredClone(next.supplyConditions??defaultSupplyConditions());
+      if(key==='lb')s.lbPerDay=integer(0);
+      else if(key==='scoreRank')s.scoreRank=String(value)||null;
+      else {
+        const bandId=Number(key.slice(5));
+        s.studioLevels=s.studioLevels.filter(b=>b.bandId!==bandId);
+        if(value!==''){
+          const level=integer(1);
+          if(!master.supplyDefinition?.studios.some(b=>b.bandId===bandId&&b.level===level))throw Error('指定した練習Lvの報酬定義がありません。');
+          s.studioLevels.push({bandId,level});
+        }
+      }
+    }else if(key.startsWith('star-')||['story','eventPremium','seasonPremium','passPlan'].includes(key)){
+      const s=next.starBudgetScenario={...(next.starBudgetScenario??defaultStarBudgetScenario())};
+      if(key==='story')s.storyEventPercent=value===''?null:integer(0,100);
+      else if(key==='eventPremium'||key==='seasonPremium')s[key]=!!value;
+      else if(key==='passPlan')s.passPlan=value as PassPlan;
+      else {
+        const id=key.slice(5) as ProductId;
+        s.selectedProducts=s.selectedProducts.filter(p=>p!==id);
+        if(value)s.selectedProducts.push(id);
+      }
+    }else{
+      const s=next.sealBudgetScenario={...(next.sealBudgetScenario??defaultSealBudgetScenario())};
+      if(key==='cm'||key==='pass'||key==='eventFree')s[key]=!!value;
+      else if(key==='event'||key==='paid')s[key]=integer(0,2) as 0|1|2;
+      else {
+        const id=key.slice(key.indexOf('-')+1);
+        const p=master.sealBudgetDefinition!.products.find(p=>p.id===id)!;
+        const max=monthlyLimit(p);
+        const count=key.startsWith('count-')?integer(0,max!):value?max:0;
+        s.selectedProducts=s.selectedProducts.filter(p=>p!==id);
+        const partial=s.partialExchanges?.filter(e=>e.id!==id)??[];
+        if(count!==0)s.selectedProducts.push(id);
+        if(count!==null&&count>0&&count!==max)partial.push({id,count});
+        if(partial.length)s.partialExchanges=partial;else delete s.partialExchanges;
+      }
+    }
+  }
+  return next;
 }
 
 export function createEconomyView(
- context:()=>{master:Masterdata;collection:Collection;protected:boolean;message:string},
- persist:(next:Collection)=>boolean, training:TrainingSettingsStore, changed:()=>void,
+  context:()=>{master:Masterdata;collection:Collection;protected:boolean;message:string},
+  persist:(next:Collection)=>boolean,training:TrainingSettingsStore,changed:()=>void,
 ){
- let dirty=false, message='';
- let draft:Record<string,string|boolean>={};
- let breakdownMaterial='';
- let goalsOpen=false, reasonsOpen=false, breakdownOpen=false;
- function mount(host:HTMLElement):void {
-  const state=context(), {master,collection}=state;
-  const conditions=collection.supplyConditions??defaultSupplyConditions();
-  const purchases=collection.starBudgetScenario??defaultStarBudgetScenario();
-  const field=(name:string,label:string,value:number|null|undefined)=>uiNumberField({id:'economy-'+name,name,label,value:value??null,min:name==='lb'?0:1,max:Number.MAX_SAFE_INTEGER});
-  const toggle=(name:string,label:string,checked:boolean)=>uiCheckbox({id:'economy-'+name,name,label,checked});
-  let result:ReturnType<typeof simulateEconomy>|undefined;
-  try{if(!state.protected&&!training.damaged())result=simulateEconomy(master,collection,training.current());}catch(e){message=String(e);}
-  const locked=state.protected||training.damaged();
-  host.innerHTML=`
-   <details class="economy-goals ui-details" ${goalsOpen?'open':''}><summary>育成目標を確認・変更</summary>${trainingSettingsMarkup(training)}</details>
-   <section class="panel economy-results" aria-labelledby="economy-results-heading">
-    <div class="economy-result-heading"><h2 id="economy-results-heading">素材別の充足日数</h2><button type="button" class="primary" data-economy-open aria-haspopup="dialog">試算条件を編集</button></div>
-    <p class="ui-help">日平均の概算です。抽選は期待値です。</p>
-    ${locked?`<p class="warning" role="alert">${state.protected?'マスタ・所持データを保護中です。JSON Import / Exportで復旧してください。':'育成条件を保護中です。「育成条件を変更」から復旧してください。'}</p>`:''}
-    <p data-result-state class="ui-feedback" role="status"></p>
-    <div class="economy-notices" data-economy-notices>
-     <p class="ui-help" data-economy-omitted></p>
-     <details class="ui-details" data-economy-reasons><summary>未確認の理由</summary><ul class="economy-warnings"></ul></details>
-    </div>
-    <div data-economy-results></div>
-    <details class="economy-breakdown ui-details" data-economy-breakdown>
-     <summary>日平均供給の内訳</summary>
-     <label for="economy-breakdown-material">内訳を見る素材</label><select id="economy-breakdown-material"></select>
-     <div data-economy-sources></div>
-    </details>
-   </section>
-   <dialog class="economy-dialog" aria-labelledby="economy-conditions-heading">
-    <div class="economy-conditions">
-     <h2 id="economy-conditions-heading">試算条件</h2>
-     ${locked?'<p class="warning">保存データ・育成条件を復旧してください。</p>':''}
-     <p class="ui-feedback" data-economy-message role="status">${esc(message||state.message)}</p>
-    <form id="economy-form"><fieldset ${locked?'disabled':''}><legend class="sr-only">素材供給の入力</legend>
-     <div class="economy-fields ui-fields">${field('rank','T.G.Wランク',collection.tgwRank)}</div>
-     <fieldset class="economy-group ui-group"><legend>通常ライブ</legend><div class="economy-fields ui-fields">${field('lb','LB消費量 / 日',conditions.lbPerDay)}
-      <div class="field"><label for="economy-score-rank">ライブのスコアランク</label><select id="economy-score-rank" name="scoreRank"><option value="">未設定</option>${conditions.scoreRank&&!master.supplyDefinition?.lives.some(r=>r.mode==='play'&&r.scoreRank===conditions.scoreRank)?`<option value="${esc(conditions.scoreRank)}" selected>${esc(conditions.scoreRank)}（未登録）</option>`:''}${[...new Set(master.supplyDefinition?.lives.filter(r=>r.mode==='play').map(r=>r.scoreRank))].map(rank=>`<option value="${esc(rank)}" ${rank===conditions.scoreRank?'selected':''}>${esc(rank)}</option>`).join('')}</select></div>
-     </div></fieldset>
-     <fieldset class="economy-group ui-group"><legend>スタジオ</legend><div class="economy-fields ui-fields">${master.bands.map(b=>field('band-'+b.id,b.name+' 練習Lv',conditions.studioLevels.find(x=>x.bandId===b.id)?.level)).join('')}</div></fieldset>
-     <fieldset class="economy-group ui-group"><legend>その他の継続供給</legend>${toggle('eventPremium','イベントミッションPremiumを購入',purchases.eventPremium)}${toggle('seasonPremium','シーズンミッションPremiumを購入',purchases.seasonPremium)}</fieldset>
-     <p class="ui-help">イベントは${EVENT_INTERVAL_DAYS}日ごとに切り替わり、継続開催されるものとして計算します。</p>
-    </fieldset></form>
-    </div>
-    <div class="economy-dialog-footer">
-     <button class="secondary" type="button" data-economy-close>閉じる</button>
-    </div>
-   </dialog>`;
-  const goals=host.querySelector<HTMLDetailsElement>('.economy-goals')!;
-  goals.ontoggle=()=>{goalsOpen=goals.open;};
-  const dialog=host.querySelector<HTMLDialogElement>('.economy-dialog')!;
-  host.querySelector<HTMLButtonElement>('[data-economy-open]')!.onclick=()=>dialog.showModal();
-  dialog.querySelector<HTMLButtonElement>('[data-economy-close]')!.onclick=()=>dialog.close();
-  const breakdownSelect=host.querySelector<HTMLSelectElement>('#economy-breakdown-material')!;
-  const breakdown=host.querySelector<HTMLDetailsElement>('[data-economy-breakdown]')!;
-  const reasons=host.querySelector<HTMLDetailsElement>('[data-economy-reasons]')!;
-  const resultHost=host.querySelector<HTMLElement>('[data-economy-results]')!;
-  reasons.open=reasonsOpen;
-  breakdown.open=breakdownOpen;
-  reasons.ontoggle=()=>{reasonsOpen=reasons.open;};
-  breakdown.ontoggle=()=>{breakdownOpen=breakdown.open;if(breakdownOpen)renderBreakdown();};
-
-  function renderBreakdown() {
-   if(!breakdown.open)return;
-   const sources=result?.breakdown.filter(entry=>entry.resourceId===breakdownSelect.value&&entry.destination==='inventory'&&entry.dailyQuantity>0)??[];
-   host.querySelector('[data-economy-sources]')!.innerHTML=sources.length
-    ? `<ul class="economy-sources" role="list">${sources.map(source=>`<li><span>${esc(source.sourceName)} <small>（${certaintyLabels[source.certainty]}）</small></span><strong>${num(source.dailyQuantity)} / 日</strong></li>`).join('')}</ul>`
-    : '<p class="ui-help">計算に含まれる日平均供給はありません。</p>';
-  }
-
-  function renderResults() {
-   const byId=new Map(result?.rows.map(row=>[row.resource.id,row]));
-   const rows=resourcesForDisplay(result?.rows.map(row=>row.resource)??[]).map(resource=>byId.get(resource.id)!);
-   const table=resultHost.querySelector('.economy-table-wrap');
-   const top=table?.scrollTop??0, left=table?.scrollLeft??0;
-   resultHost.innerHTML=result?materialResults(rows):locked?'':`<p class="warning" role="alert">${esc(message)}</p>`;
-   resultHost.querySelector('.economy-table-wrap')?.scrollTo(left,top);
-   const omitted=[result?.requirementsIncomplete?'未確認の需要':null,result?.issues.length?'未確認の供給':null].filter(Boolean);
-   const notices=host.querySelector<HTMLElement>('[data-economy-notices]')!;
-   notices.hidden=!omitted.length;
-   host.querySelector('[data-economy-omitted]')!.textContent=omitted.length
-    ? omitted.join('・')+'は計算上0としています。充足日数は長めにも短めにもなりえます。':'';
-   const reasonList=[...new Set([
-    ...(result?.issues.map(issue=>issue.reason)??[]),
-    ...(result?.pendingRequirements.map(issue=>`${issue.kind} #${issue.cardId} / ${issue.axis}: ${issue.reason}`)??[]),
-   ])];
-   reasons.hidden=!reasonList.length;
-   reasons.querySelector('ul')!.innerHTML=reasonList.map(reason=>`<li>${esc(reason)}</li>`).join('');
-   const options=rows.map(row=>`<option value="${esc(row.resource.id)}">${esc(row.resource.name)}</option>`).join('');
-   if(breakdownSelect.innerHTML!==options)breakdownSelect.innerHTML=options;
-   breakdownSelect.value=byId.has(breakdownMaterial)?breakdownMaterial:rows[0]?.resource.id??'';
-   breakdown.hidden=!rows.length;
-   renderBreakdown();
-  }
-  breakdownSelect.onchange=()=>{breakdownMaterial=breakdownSelect.value;renderBreakdown();};
-  renderResults();
-  const form=host.querySelector<HTMLFormElement>('#economy-form')!;
-  const inputs=()=>[...form.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select')];
-  for(const el of inputs()){
-   const value=draft[el.name];if(value===undefined)continue;
-   if(el instanceof HTMLInputElement&&el.type==='checkbox')el.checked=value===true;else el.value=String(value);
-  }
-  const feedback=(text:string)=>{
-   host.querySelector('[data-economy-message]')!.textContent=text;
-   host.querySelector('[data-result-state]')!.textContent=dirty&&result?previousResult:'';
-   changed();
-  };
-  function commit(edited?:HTMLInputElement|HTMLSelectElement):void {
-   // Untouched fields must come from the latest collection on the next mount.
-   if(edited)draft[edited.name]=edited instanceof HTMLInputElement&&edited.type==='checkbox'?edited.checked:edited.value;
-   dirty=true;
-   try{
-    const current=context();if(current.protected||training.damaged())throw Error('保存データ・育成条件を復旧してください');
-    const number=(name:string,nullable=false):number|null=>{
-     const el=form.elements.namedItem(name) as HTMLInputElement;
-     const ok=el.value===''&&nullable&&!el.validity.badInput||/^\d+$/.test(el.value)&&el.validity.valid&&Number.isSafeInteger(Number(el.value));
-     el.setAttribute('aria-invalid',String(!ok));
-     if(!ok)throw Error('整数の入力を確認してください');
-     return el.value===''?null:Number(el.value);
+  const draft:Draft=new Map();
+  const previous:Draft=new Map();
+  let message='';
+  function clearDraft(){draft.clear();previous.clear();message='';}
+  function mount(host:HTMLElement){
+    const state=context(),{master,collection}=state;
+    host.innerHTML=`<div class="resource-layout">
+      <form class="resource-controls panel" novalidate><fieldset ${state.protected?'disabled':''}>${controls(master,collection)}</fieldset></form>
+      <div class="resource-output">
+        <p role="status" class="resource-message"></p><button type="button" class="secondary" data-retry hidden>保存を再試行</button>
+        <section class="panel" data-monthly></section>
+        <section class="panel" data-materials></section>
+        <details class="panel" data-goals><summary>共通育成条件</summary>${trainingSettingsMarkup(training)}</details>
+        <section class="panel" data-week></section>
+      </div></div>`;
+    const form=host.querySelector('form')!;
+    const status=host.querySelector<HTMLElement>('[role=status]')!;
+    const control=(key:string)=>form.elements.namedItem(key) as HTMLInputElement|null;
+    const read=(el:HTMLInputElement)=>el.type==='checkbox'?el.checked:el.value;
+    const baseline:Draft=new Map();
+    function remember(){
+      for(const el of form.querySelectorAll<HTMLInputElement>('input,select'))baseline.set(el.name,read(el));
+    }
+    remember();
+    const retry=host.querySelector<HTMLButtonElement>('[data-retry]')!;
+    retry.onclick=()=>commit();
+    const feedback=()=>{
+      retry.hidden=!draft.size;
+      status.textContent=state.protected?'保存データを保護しています。JSON Import / Exportで復旧してください。':message||context().message;
+      status.classList.toggle('danger',!!message);
+      changed();
     };
-    const lbPerDay=number('lb')!, rank=number('rank',true);
-    const studioLevels=master.bands.flatMap(b=>{const level=number('band-'+b.id,true);return level===null?[]:[{bandId:b.id,level}];});
-    for(const row of studioLevels){if(!master.supplyDefinition?.studios.some(s=>s.bandId===row.bandId&&s.level===row.level)){
-     form.querySelector(`[name="band-${row.bandId}"]`)!.setAttribute('aria-invalid','true');throw Error('指定した練習Lvの報酬定義がありません');
-    }}
-    const supplyConditions=validateSupplyConditions({lbPerDay,scoreRank:String(new FormData(form).get('scoreRank')??'')||null,studioLevels});
-    const {tgwRank:previousRank,...rest}=current.collection;void previousRank;
-    const next:Collection={...rest,...(rank===null?{}:{tgwRank:rank}),supplyConditions,starBudgetScenario:{...(current.collection.starBudgetScenario??defaultStarBudgetScenario()),eventPremium:(form.elements.namedItem('eventPremium') as HTMLInputElement).checked,seasonPremium:(form.elements.namedItem('seasonPremium') as HTMLInputElement).checked}};
-    const calculated=simulateEconomy(master,next,training.current());
-    if(!persist(next))throw Error(context().message||'条件を保存できません。入力を保持しています。');
-    dirty=false;draft={};result=calculated;message='自動保存しました';
-    renderResults();feedback(message);
-   }catch(e){message=e instanceof Error?e.message:String(e);feedback(message);}
+    function display(r:ResourceResult){
+      const opened=new Set([...host.querySelectorAll<HTMLDetailsElement>('details[open][data-key]')].map(el=>el.dataset.key));
+      const focus=host.querySelector<HTMLElement>('[data-plan]:focus')?.dataset.plan;
+      host.querySelector('[data-monthly]')!.innerHTML=monthlyResults(r);
+      host.querySelector('[data-materials]')!.innerHTML=materialResults(r);
+      host.querySelector('[data-week]')!.innerHTML=weeklyResults(r);
+      host.querySelectorAll<HTMLDetailsElement>('details[data-key]').forEach(el=>el.open=opened.has(el.dataset.key));
+      for(const el of host.querySelectorAll<HTMLButtonElement>('[data-plan]')){
+        el.onclick=()=>{
+          const detail=host.querySelector<HTMLDetailsElement>('[data-key=plan]')!;
+          detail.open=true;
+          draft.set('passPlan',el.dataset.plan!);commit();
+        };
+        if(el.dataset.plan===focus)el.focus({preventScroll:true});
+      }
+      for(const el of form.querySelectorAll<HTMLElement>('[data-weekly]')){
+        const row=r.weekly!.products.find(p=>p.id===el.dataset.weekly)!;
+        el.textContent={off:'',locked:'未解放',unknown:'解放条件が未確認',unlocked:num(row.value)+' スター / 週'}[row.availability];
+      }
+      for(const el of form.querySelectorAll<HTMLElement>('[data-cost]')){
+        const row=r.active.plan!.seals.expenses.find(p=>p.id===el.dataset.cost)!;
+        const field=control('count-'+row.id);
+        if(field&&!draft.has(field.name)&&!draft.has('seal-'+row.id)) {
+          const n=context().collection.sealBudgetScenario?.partialExchanges?.find(p=>p.id===row.id)?.count;
+          field.value=row.selected?String(n??field.dataset.max):'0';
+          field.parentElement!.hidden=!row.selected;
+          control('seal-'+row.id)!.checked=row.selected;
+        }
+        el.textContent=row.selected?num(row.total)+' シール / 月':'';
+      }
+    }
+    const calculate=(c:Collection)=>simulateResources(master,c,training.damaged()?null:training.current());
+    function commit(){
+      if(state.protected)return;
+      let key='';
+      try{
+        let next=context().collection;
+        for(const [name,value] of draft){
+          key=name;
+          next=applyResourceDraft(master,next,new Map([[name,value]]));
+          control(name)?.removeAttribute('aria-invalid');
+        }
+        const result=calculate(next);
+        if(!persist(next))throw Error('保存に失敗しました。入力を保持しています。');
+        clearDraft();
+        display(result);
+        remember();
+      }catch(e){
+        const el=control(key);
+        el?.setAttribute('aria-invalid','true');
+        const label=el?.getAttribute('aria-label')||el?.closest('label')?.textContent||'パス '+String(draft.get('passPlan'));
+        message=label+'　'+(e instanceof Error?e.message:'条件を確認してください。')+' 未反映の入力があります。結果は変更前の条件です。';
+      }
+      feedback();
+    }
+    for(const [key,value] of draft){
+      const el=control(key);
+      if(!el)continue;
+      if(previous.get(key)!==read(el)){draft.delete(key);previous.delete(key);continue;}
+      if(el.type==='checkbox')el.checked=!!value;else el.value=String(value);
+      const section=el.closest('details');
+      if(section)section.open=true;
+      el.setAttribute('aria-invalid','true');
+    }
+    if(!draft.size)message='';
+    form.oninput=e=>{
+      const el=e.target as HTMLInputElement;
+      const key=el.name;
+      if(!previous.has(key))previous.set(key,baseline.get(key)!);
+      if(key.startsWith('seal-')){
+        const count='count-'+key.slice(5);
+        draft.delete(count);previous.delete(count);
+        control(count)?.removeAttribute('aria-invalid');
+      }
+      draft.set(key,read(el));
+      commit();
+    };
+    form.onsubmit=e=>{e.preventDefault();commit();};
+    if(!state.protected){
+      try{display(calculate(collection));}catch(e){message=e instanceof Error?e.message:'試算条件を確認してください。';}
+    }
+    feedback();
+    const link=location.hash.slice(1);
+    const group=[...host.querySelectorAll<HTMLDetailsElement>('details[data-controls]')].find(d=>d.dataset.controls===link);
+    if(group){
+      group.open=true;
+      requestAnimationFrame(()=>{if(host.isConnected)group.scrollIntoView({block:'nearest'});});
+    }
   }
-  form.oninput=e=>{if((e.target as HTMLInputElement).type==='number')commit(e.target as HTMLInputElement);};
-  form.onchange=e=>commit(e.target as HTMLInputElement|HTMLSelectElement);form.onsubmit=e=>{e.preventDefault();commit();};
-  form.addEventListener('wheel',e=>{if(e.target===document.activeElement&&e.target instanceof HTMLInputElement&&e.target.type==='number')e.preventDefault();},{passive:false});
-  if(dirty)feedback(message||'未反映の入力を保持しています。');
-  bindTrainingSettings(host.closest<HTMLElement>('#app')??host,training);changed();
- }
- return {mount,clearDraft:()=>{draft={};dirty=false;message='';},saveState:()=>({label:dirty?'未反映の試算条件あり':'試算条件',unsaved:dirty})};
+  return {mount,clearDraft,saveState:()=>({label:draft.size?'未反映の入力あり':'試算条件を自動保存',unsaved:!!draft.size||context().protected})};
 }

@@ -24,7 +24,7 @@ export interface SealPool {
   otherProbability: number | null;
 }
 export interface SealGacha extends GachaBase { poolId: string }
-export interface SealProduct { id: string; name: string; tiers: { sealCost: number | null; monthlyLimit: number | null }[] }
+export interface SealProduct { receipt?:import('../exchanges').Receipt; id: string; name: string; tiers: { sealCost: number | null; monthlyLimit: number | null }[] }
 export interface PassGachaBenefit {
   gachaId: 'pass' | 'paid' | 'event'; draws: number | null; periodDays: number | null;
   /** Optional distribution for this free entitlement. */
@@ -43,5 +43,5 @@ interface DefinitionBase {
 export interface SealBudgetDefinition extends DefinitionBase {
   version: 3; gachas: SealGacha[]; pools: SealPool[]; cards: SealCardRule[];
 }
-export interface SealBudgetScenario { cm: boolean; pass: boolean; eventFree?: boolean; paid: 0 | 1 | 2; event?: 0 | 1 | 2; selectedProducts: string[] }
+export interface SealBudgetScenario { partialExchanges?:{id:string;count:number}[]; cm: boolean; pass: boolean; eventFree?: boolean; paid: 0 | 1 | 2; event?: 0 | 1 | 2; selectedProducts: string[] }
 export const defaultSealBudgetScenario = (): SealBudgetScenario => ({ cm: false, pass: false, eventFree: false, paid: 0, event: 0, selectedProducts: [] });

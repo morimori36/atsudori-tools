@@ -1,12 +1,13 @@
 /** Hash routes keep direct links under the static Pages base path. */
 export const navigationGroups = [
-  { label: '評価・計算', tabs: [['rating', '評価値'], ['event', 'イベント周回'], ['economy', '素材別充足日数'], ['star-budget', 'スター予算'], ['seal-budget', 'シール予算'], ['manual', '表示値で計算']] },
+  { label: '評価・計算', tabs: [['rating', '評価値'], ['event', 'イベント周回'], ['resources', 'リソースシミュレーター'], ['manual', '表示値で計算']] },
   { label: '所持・育成', tabs: [['members', 'メンバー'], ['snaps', 'スナップ'], ['stamps', 'スタンプ'], ['inventory', '素材在庫'], ['materials', '必要素材'], ['progress', 'キャラランク'], ['items', 'バンドアイテム']] },
   { label: 'データ管理', tabs: [['exchange', 'JSON Import / Export']] },
 ] as const;
-export type Tab = typeof navigationGroups[number]['tabs'][number][0];
+export type Tab = 'economy'|'star-budget'|'seal-budget'|typeof navigationGroups[number]['tabs'][number][0];
 export function routeFromHash(hash: string): Tab {
   const id = hash.slice(1);
+  if(isLegacyResource(id))return id;
   return navigationGroups.flatMap(group => [...group.tabs]).find(([tab]) => tab === id)?.[0] ?? 'rating';
 }
 
@@ -49,4 +50,8 @@ export function bindNavigation(root: HTMLElement, navigate: (tab: Tab) => void, 
     slot.insertBefore(nav, slot.firstChild);
     navigate(button.dataset.tab as Tab);
   }));
+}
+
+export function isLegacyResource(id:string):id is 'economy'|'star-budget'|'seal-budget' {
+  return id==='economy'||id==='star-budget'||id==='seal-budget';
 }

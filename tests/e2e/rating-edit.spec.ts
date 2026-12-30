@@ -22,9 +22,9 @@ async function openRating(page: Page, pending = false) {
 test('mobile rating edit restores selection, focus and scroll after saving or closing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 520 });
   const detail = await openRating(page);
-  const color = page.getByLabel('色別合計', { exact: true });
-  await color.selectOption('8');
-  await color.selectOption('7');
+  const color = page.locator('.color-strip [aria-pressed=true]');
+  await page.locator('.color-strip [value="8"]').click();
+  await page.locator('.color-strip [value="7"]').click();
   const snap = detail.locator('[data-rating-edit="snaps"]');
   await snap.focus();
   const y = await page.evaluate(() => scrollY);
@@ -47,7 +47,7 @@ test('mobile rating edit restores selection, focus and scroll after saving or cl
   await expect(dialog).toHaveCount(0);
   await expect(rating).not.toHaveText(before!);
   await expect(snap).toBeFocused();
-  await expect(color).toHaveValue('7');
+  await expect(color).toHaveAttribute('value','7');
   expect(await page.evaluate(() => scrollY)).toBe(y);
   await page.keyboard.press('Enter');
   await dialog.getByRole('button', { name: '閉じる' }).click();
@@ -62,7 +62,7 @@ test('mobile rating edit restores selection, focus and scroll after saving or cl
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('input[name="rating-mode"][value="potential"]')).toBeChecked();
-  await expect(color).toHaveValue('7');
+  await expect(color).toHaveAttribute('value','7');
   const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
   expect(stored.snaps).toContainEqual({ supportCardId: 8501, rank: 2, level: 2 });
   expect(stored.members.find((row: { cardId: number }) => row.cardId === 8301)).toMatchObject({ trainingStage: 2, level: 2 });

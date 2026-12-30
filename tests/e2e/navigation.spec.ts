@@ -54,10 +54,10 @@ for (const width of [1280, 320, 375, 390]) for (const theme of ['light', 'dark']
 test('direct links, invalid hashes, back/forward and reload preserve the route under the base path', async ({page}) => {
   await page.goto('./#inventory');
   await expect(page.locator('h1')).toHaveText('素材在庫');
-  await go(page, 'event'); await go(page, 'star-budget');
+  await go(page, 'event'); await go(page, 'resources');
   await page.goBack(); await expect(page.locator('h1')).toHaveText('イベント周回プランナー');
-  await page.goForward(); await expect(page.locator('h1')).toHaveText('スター予算');
-  await page.reload(); await expect(page.locator('[data-tab="star-budget"]')).toHaveAttribute('aria-current','page');
+  await page.goForward(); await expect(page.locator('h1')).toHaveText('リソースシミュレーター');
+  await page.reload(); await expect(page.locator('[data-tab="resources"]')).toHaveAttribute('aria-current','page');
   await page.goto('./#%E0%A4%A'); await expect(page).toHaveURL(/\/atsudori-tools\/#rating$/);
   await expect(page.locator('h1')).toHaveText('バンド評価値');
   await page.evaluate(() => { location.hash = 'manual'; });
@@ -102,7 +102,7 @@ test('history preserves invalid manual-save drafts and flushes valid ownership a
 test('protected storage and per-tool save failures remain visible across navigation', async ({page}) => {
   await page.goto('./');
   await page.evaluate(k => localStorage.setItem(k,'broken fictional data'),STORAGE_KEY); await page.reload();
-  for (const tab of ['rating','event','economy','star-budget','exchange']) {
+  for (const tab of ['rating','event','resources','exchange']) {
     await go(page,tab); await expect(page.locator('.save-state')).toHaveText('保存データを保護中');
   }
   expect(await page.evaluate(k => localStorage.getItem(k),STORAGE_KEY)).toBe('broken fictional data');

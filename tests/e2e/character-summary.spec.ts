@@ -18,7 +18,7 @@ for (const width of [1280,390,320]) for (const count of [1,2,3]) {
       localStorage.setItem(mk,JSON.stringify(master));localStorage.setItem(ck,JSON.stringify(collection));
     },{master,collection,mk:CATALOG_STORAGE_KEY,ck:STORAGE_KEY});
     await page.reload();
-    await expect(page.locator('#rating-character-heading')).toHaveText(master.characters[0]!.name);
+    await expect(page.locator('.lineup-column h3')).toHaveText(master.characters[0]!.name);
     const rows=page.locator('[data-rating-slot]'); await expect(rows).toHaveCount(count);
     for(let i=0;i<count;i++) {
       await expect(rows.nth(i).locator('[data-rating-role="member"]').locator('.rarity-badge')).toHaveText(['EX','BD','R'][i]!);
