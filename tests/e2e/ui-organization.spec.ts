@@ -28,9 +28,10 @@ for (const width of [1280,390,320]) for (const theme of ['light','dark'] as cons
   await page.setViewportSize({width,height:900});
   const errors: string[]=[]; page.on('pageerror', e=>errors.push(e.message));
   await seed(page); await page.getByLabel('表示テーマ').selectOption(theme);
-  await expect(page.locator('.panel').first()).toHaveCSS('background-color', theme === 'dark' ? 'rgb(41, 41, 41)' : 'rgb(255, 255, 255)');
+  await expect(page.locator('.lineup-body')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(42, 41, 50)' : 'rgb(255, 255, 255)');
   for (const kind of ['members','snaps']) {
     await tab(page,kind);
+    await expect(page.locator('.catalog-tools')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(41, 41, 41)' : 'rgb(255, 255, 255)');
     const cards=page.locator('.collection-card');
     await expect(cards.locator('.rarity-badge')).toHaveText([kind==='members'?'SSR':'SR', 'R','SR','SSR','EX','BD','レアリティ99']);
     await expect(cards.locator('.card-type-label')).toHaveText(['色 7','紅赤','紺碧','翡翠','山吹','紫苑','色 6']);
