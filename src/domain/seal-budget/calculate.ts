@@ -10,6 +10,14 @@ export function calculateSealBudget(
   collection?: Pick<Collection, 'members' | 'snaps'> | null,
 ) {
   const d = validateSealBudgetDefinition(definition), s = validateSealBudgetScenario(scenario, d);
+  return calculateValidatedSeals(d, s, collection);
+}
+
+/** Internal to the planner. All plans share the definition and verified ownership. */
+export function calculateValidatedSeals(
+  d: SealBudgetDefinition, s: SealBudgetScenario,
+  collection?: Pick<Collection, 'members' | 'snaps'> | null,
+) {
   const notes = new Set<string>();
   const checked = (n: number): number => {
     if (!Number.isFinite(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER) throw new Error('シール予算: 計算範囲を超えています');

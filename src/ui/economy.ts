@@ -6,13 +6,13 @@ import {defaultStarBudgetScenario} from '../domain/star-budget/model';
 import type {PassPlan,ProductId} from '../domain/star-budget/model';
 import {defaultSealBudgetScenario} from '../domain/seal-budget/model';
 import {monthlyLimit} from '../domain/exchanges';
-import {simulateResources} from '../app/resources';
+import {createResourceSimulation} from '../app/resources';
 import type {ResourceResult} from '../app/resources';
 import {trainingSettingsMarkup} from './training-settings';
 import {escape as esc} from './collection-card';
 import {num,monthlyResults,materialResults,weeklyResults} from './resource-results';
 
-const check=(name:string,label:string,on:boolean)=>`<label class="resource-check"><input name="${name}" type="checkbox" ${on?'checked':''}><span>${label}</span></label>`;
+const check=(name:string,label:string,on:boolean,disabled=false)=>`<label class="resource-check"><input name="${name}" type="checkbox" ${disabled?'disabled':''} ${on?'checked':''}><span>${label}</span></label>`;
 const field=(name:string,label:string,value?:number|null)=>`<label class="resource-field">${esc(label)}<input name="${name}" inputmode="numeric" type="text" value="${value??''}" placeholder="未設定"></label>`;
 function controls(master:Masterdata,c:Collection) {
   const star=c.starBudgetScenario??defaultStarBudgetScenario(),seal=c.sealBudgetScenario??defaultSealBudgetScenario();
@@ -31,7 +31,7 @@ function controls(master:Masterdata,c:Collection) {
       const max=monthlyLimit(p),on=seal.selectedProducts.includes(p.id);
       const count=on?(seal.partialExchanges?.find(e=>e.id===p.id)?.count??max):0;
       const label=esc(p.name)+`<small>${p.receipt?'受取 '+num(p.receipt.quantity)+' ／ ':''}${p.tiers.map(t=>num(t.sealCost)+'シール × '+num(t.monthlyLimit)+'回').join(' ＋ ')}</small>`;
-      return `<div class="exchange-row">${check('seal-'+p.id,label,on)}
+      return `<div class="exchange-row">${check('seal-'+p.id,label,on,max===0&&!on)}
         ${max!==null&&max>1?`<label class="exchange-count" ${on?'':'hidden'}><input type="text" inputmode="numeric" aria-label="${esc(p.name)}の交換回数" name="count-${p.id}" value="${count}" data-max="${max}"> / ${num(max)}回</label>`:''}
         <small data-cost="${p.id}"></small></div>`;
     }).join('')}`:'シール予算定義を含むマスタを登録してください。'}</details>
@@ -130,9 +130,17 @@ export function createEconomyView(
     remember();
     const retry=host.querySelector<HTMLButtonElement>('[data-retry]')!;
     retry.onclick=()=>commit();
+    const fieldLabel=(name:string)=>{
+      if(name==='passPlan')return 'パス '+String(draft.get(name));
+      const field=control(name);
+      const label=field?.closest('label');
+      return field?.getAttribute('aria-label')||label?.querySelector('span')?.firstChild?.textContent
+        ||label?.firstChild?.textContent?.trim()||name;
+    };
     const feedback=()=>{
-      retry.hidden=!draft.size;
-      status.textContent=state.protected?'保存データを保護しています。JSON Import / Exportで復旧してください。':message||context().message;
+      retry.hidden=state.protected||!draft.size;
+      const pending=draft.size?' 未反映の入力があります（'+[...draft.keys()].map(fieldLabel).join('、')+'）。結果は変更前の条件です。':'';
+      status.textContent=state.protected?'保存データを保護しています。JSON Import / Exportで復旧してください。':(message||context().message)+pending;
       status.classList.toggle('danger',!!message);
       changed();
     };
@@ -155,8 +163,11 @@ export function createEconomyView(
         const row=r.weekly!.products.find(p=>p.id===el.dataset.weekly)!;
         el.textContent={off:'',locked:'未解放',unknown:'解放条件が未確認',unlocked:num(row.value)+' スター / 週'}[row.availability];
       }
+      const expenses=new Map(r.active.plan?.seals.expenses.map(row=>[row.id,row]));
+      const products=new Map(master.sealBudgetDefinition?.products.map(p=>[p.id,p]));
       for(const el of form.querySelectorAll<HTMLElement>('[data-cost]')){
-        const row=r.active.plan!.seals.expenses.find(p=>p.id===el.dataset.cost)!;
+        const row=expenses.get(el.dataset.cost!)!;
+        if(monthlyLimit(products.get(row.id)!)===0)control('seal-'+row.id)!.disabled=!row.selected;
         const field=control('count-'+row.id);
         if(field&&!draft.has(field.name)&&!draft.has('seal-'+row.id)) {
           const n=context().collection.sealBudgetScenario?.partialExchanges?.find(p=>p.id===row.id)?.count;
@@ -167,10 +178,11 @@ export function createEconomyView(
         el.textContent=row.selected?num(row.total)+' シール / 月':'';
       }
     }
-    const calculate=(c:Collection)=>simulateResources(master,c,training.damaged()?null:training.current());
+    const calculate=createResourceSimulation(master,collection,training.damaged()?null:training.current());
     function commit(){
       if(state.protected)return;
       let key='';
+      if(!draft.size)return;
       try{
         let next=context().collection;
         for(const [name,value] of draft){
@@ -178,16 +190,15 @@ export function createEconomyView(
           next=applyResourceDraft(master,next,new Map([[name,value]]));
           control(name)?.removeAttribute('aria-invalid');
         }
+        key='';
         const result=calculate(next);
         if(!persist(next))throw Error('保存に失敗しました。入力を保持しています。');
         clearDraft();
         display(result);
         remember();
       }catch(e){
-        const el=control(key);
-        el?.setAttribute('aria-invalid','true');
-        const label=el?.getAttribute('aria-label')||el?.closest('label')?.textContent||'パス '+String(draft.get('passPlan'));
-        message=label+'　'+(e instanceof Error?e.message:'条件を確認してください。')+' 未反映の入力があります。結果は変更前の条件です。';
+        if(key)control(key)?.setAttribute('aria-invalid','true');
+        message=e instanceof Error?e.message:'条件を確認してください。';
       }
       feedback();
     }

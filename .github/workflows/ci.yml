@@ -105,7 +105,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --quiet "$BASE" HEAD -- src/ui/app.ts src/ui/styles.css scripts/rating-screenshots.ts tests/helpers/rating-layout.ts; then
+          if git diff --quiet "$BASE" HEAD -- src/ui/app.ts src/ui/styles.css src/ui/lineup.css src/ui/batch.ts scripts/rating-screenshots.ts tests/helpers/rating-layout.ts; then
             exit 0
           fi
           node scripts/rating-screenshots.ts "$BASE"

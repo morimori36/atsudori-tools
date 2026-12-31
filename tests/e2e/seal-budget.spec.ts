@@ -34,7 +34,8 @@ test('protects damaged storage and reports saving failure without changing resul
  await expect(page.locator('.resource-message')).toContainText('未反映');await expect(page.locator('[data-seal-income]')).toHaveText('0');
 });
 
-test('Premium pass and event free entitlements are independent and itemized', async ({page}) => {
+for(const width of [375,1280])test('Premium pass and event free entitlements are independent and itemized at '+width, async ({page}) => {
+ await page.setViewportSize({width,height:900});
  const m = {...syntheticCatalog(), sealBudgetDefinition: sealDefinition()};
  m.sealBudgetDefinition.planBenefits!.premium.passGachas = [
   {gachaId: 'pass', draws: 2, periodDays: 10, poolId: 'ordinary'},
@@ -59,6 +60,8 @@ test('Premium pass and event free entitlements are independent and itemized', as
  await expect(free.locator('td').nth(3)).toHaveText('0');
  await page.locator('[name=event]').selectOption('1');
  await expect(page.locator('[data-seal-income]')).toHaveText('900');
+ await page.locator('[name=eventFree]').scrollIntoViewIfNeeded();
+ await page.screenshot({path:`.cache/seal-event-free-${width}.png`,fullPage:true});
  await page.reload();
  await expect(page.locator('[name=eventFree]')).toBeChecked();
 });

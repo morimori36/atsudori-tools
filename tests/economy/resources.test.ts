@@ -2,7 +2,8 @@ import {expect,it} from 'vitest';
 import {prototypeFixture} from '../helpers/prototype';
 import {economyFixture,grant,reward} from '../helpers/economy';
 import {calculateEconomy} from '../../src/domain/economy/calculate';
-import {simulateResources} from '../../src/app/resources';
+import {calculateCollectionBudgetPlan} from '../../src/app/seal-budget';
+import {createResourceSimulation,simulateResources} from '../../src/app/resources';
 import {DEFAULT_TRAINING} from '../../src/app/hypothetical-training';
 import {importCatalog,exportCatalog} from '../../src/data/catalog/validate';
 import {importCollection,exportCollection,validateCollection} from '../../src/storage/collection';
@@ -70,6 +71,40 @@ it('uses tier order and per-plan limits, skips locked items and rejects bad refe
   expect(result.supplies.map(s=>[s.period,s.count])).toEqual([[7,1],[30,2],[30,1]]);
   product.receipt!.resourceId='absent';
   expect(()=>importCatalog(JSON.stringify(master))).toThrow();
+  product.receipt!.resourceId='paper';
   product.receipt!.quantity=0;
   expect(()=>importCatalog(JSON.stringify(master))).toThrow();
+});
+
+it('reuses only fixed inputs across changes of plan, rank and premium conditions',()=>{
+  const {master,collection}=prototypeFixture();
+  const snapshot=structuredClone({master,collection});
+  const calculate=createResourceSimulation(master,collection,DEFAULT_TRAINING);
+  for(const passPlan of ['none','lite','standard','premium'] as const){
+    const next={...collection,starBudgetScenario:{...collection.starBudgetScenario!,passPlan,eventPremium:passPlan==='lite'}};
+    if(passPlan==='none')delete next.tgwRank;
+    const result=calculate(next);
+    expect(result.active.plan).toEqual(calculateCollectionBudgetPlan(master,next));
+    expect(result.supplies.some(e=>e.period===7)).toBe(passPlan!=='none');
+    expect(result.materials).toEqual(simulateResources(master,next,DEFAULT_TRAINING).materials);
+  }
+  expect({master,collection}).toEqual(snapshot);
+});
+
+it('rejects malformed partial selections, invalid prices and receipt overflows',()=>{
+  const {master,collection}=prototypeFixture();
+  const s=collection.sealBudgetScenario!;
+  for(const rows of [
+    [{id:'folio',count:1}], [{id:'paper',count:1},{id:'paper',count:2}],
+    ...[0,-1,1.2,11].map(count=>[{id:'paper',count}]),
+  ])expect(()=>validateCollection({...collection,sealBudgetScenario:{...s,partialExchanges:rows}},master)).toThrow();
+  const p=master.sealBudgetDefinition!.products[0]!;
+  p.tiers[0]!.monthlyLimit=null;
+  expect(()=>validateCollection(collection,master)).toThrow(/月上限/);
+  p.tiers[0]!.monthlyLimit=10;
+  p.tiers[0]!.sealCost=-1;
+  expect(()=>importCatalog(JSON.stringify(master))).toThrow();
+  p.tiers[0]!.sealCost=100;
+  p.receipt!.quantity=Number.MAX_SAFE_INTEGER;
+  expect(()=>simulateResources(master,collection,DEFAULT_TRAINING)).toThrow(/計算範囲/);
 });

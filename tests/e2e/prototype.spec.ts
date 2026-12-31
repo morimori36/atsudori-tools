@@ -137,3 +137,64 @@ test('old links share one plan, weekly comparison excludes paid draws, history p
   await expect(page.locator('[data-controls=economy]')).toHaveJSProperty('open',true);
   await expect(page.locator('[name=paid]')).toHaveValue('2');
 });
+
+test('item-only batch preserves omitted progress and validates a hidden band before saving',async({page})=>{
+  await seed(page);
+  await page.evaluate(k=>{
+    const c=JSON.parse(localStorage.getItem(k)!);
+    delete c.characterProgress;
+    localStorage.setItem(k,JSON.stringify(c));
+  },STORAGE_KEY);
+  await page.reload();
+  const before=await saved(page);
+  await page.locator('[data-batch="1"]').click();
+  const box=page.locator('dialog.batch'),item=box.locator('[name=item-8601]');
+  await item.fill('9999');
+  await box.locator('[data-band-id]').last().click();
+  await box.locator('[type=submit]').click();
+  await expect(item).toBeFocused();
+  await expect(box.locator('[role=alert]')).toContainText('Lv');
+  expect(await saved(page)).toEqual(before);
+  await item.fill('0');
+  await box.locator('[type=submit]').click();
+  await expect(box).toHaveCount(0);
+  expect(await saved(page)).toEqual({...before,bandItems:{...before.bandItems,8601:null}});
+});
+
+test('multi-field drafts survive failed writes without applying stale shared rank or injecting product names',async({page})=>{
+  await seed(page,'resources');
+  await page.evaluate(k=>{
+    const m=JSON.parse(localStorage.getItem(k)!);
+    m.sealBudgetDefinition.products[0].name='<img src=broken>紙';
+    localStorage.setItem(k,JSON.stringify(m));
+  },CATALOG_STORAGE_KEY);
+  await page.reload();
+  const before=await saved(page);
+  const count=page.locator('[name=count-paper]');
+  await count.fill('1.5');
+  await page.locator('[name=eventPremium]').check();
+  await expect(page.locator('.resource-message')).toContainText('<img src=broken>紙');
+  await expect(page.locator('.resource-message')).toContainText('イベントミッション');
+  await navigate(page,'progress');
+  await page.locator('#tgwRank').fill('9');
+  await page.locator('#progress-save').click();
+  await navigate(page,'resources');
+  await expect(count).toHaveValue('1.5');
+  await expect(page.locator('[name=eventPremium]')).toBeChecked();
+  await page.evaluate(key=>{
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(k,v){
+      if(k===key){Storage.prototype.setItem=set;throw Error('quota');}
+      set.call(this,k,v);
+    };
+  },STORAGE_KEY);
+  await count.fill('5');
+  await expect(page.locator('[data-cost=paper]')).toContainText('300');
+  await expect(page.locator('.resource-message')).toContainText('保存に失敗');
+  expect((await saved(page)).sealBudgetScenario).toEqual(before.sealBudgetScenario);
+  await page.locator('[data-retry]').click();
+  await expect(page.locator('[data-cost=paper]')).toContainText('500');
+  await expect(page.locator('.resource-layout img')).toHaveCount(0);
+  expect(await saved(page)).toMatchObject({tgwRank:9,starBudgetScenario:{eventPremium:true},
+    sealBudgetScenario:{partialExchanges:[{id:'paper',count:5}]}});
+});

@@ -61,12 +61,13 @@ export function openBatchEditor({master,collection,target,bandId,items,drafts,le
   dialog.querySelectorAll<HTMLButtonElement>('[data-band-id]').forEach(el=>el.onclick=()=>select(el.dataset.bandId!));
   function update() {
     const changes=changed();
+    const touched=new Set(changes);
     const next={...collection,bandItems:{...collection.bandItems},characterProgress:{...collection.characterProgress}};
     let bad:HTMLInputElement|undefined;
     for(const el of fields) {
       const [,rawId,k]=el.name.split('-'), id=Number(rawId), value=Number(el.value);
       const valid=(!items&&el.value==='')||(/^\d+$/.test(el.value)&&Number.isSafeInteger(value)&&(!items||levels(id).includes(value)));
-      const edited=changes.includes(el);
+      const edited=touched.has(el);
       el.setAttribute('aria-invalid',String(!valid&&edited));
       if(!valid&&edited)bad??=el;
       if(items) {
@@ -87,7 +88,7 @@ export function openBatchEditor({master,collection,target,bandId,items,drafts,le
     if(!items) {
       // Only dialog changes are committed. Unchanged drafts are previewed separately.
       const preview={...next,characterProgress:{...next.characterProgress}};
-      for(const el of fields)if(!changes.includes(el)&&drafts.has(el.name)){
+      for(const el of fields)if(!touched.has(el)&&drafts.has(el.name)){
         const [,rawId,k]=el.name.split('-'),id=Number(rawId),key=k as typeof editableProgressKeys[number];
         const entry={...preview.characterProgress[id]};
         if(!el.value)delete entry[key];else if(/^\d+$/.test(el.value)&&Number.isSafeInteger(+el.value))entry[key]=+el.value;
@@ -103,7 +104,8 @@ export function openBatchEditor({master,collection,target,bandId,items,drafts,le
     alert.textContent=bad?labels.get(bad.name)+(items?' は登録済みのLvか0を入力してください。':' は0以上の整数を入力してください。'):'';
     form.querySelector('[data-summary]')!.textContent=changes.length?`変更 ${changes.length}件　`+changes.map(e=>labels.get(e.name)+' → '+(e.value||'不明')).join('、'):'ここで変更した項目だけを保存します。';
     form.querySelector<HTMLButtonElement>('[type=submit]')!.disabled=!changes.length;
-    return {next,bad};
+    // An item-only save must preserve the distinction between omitted and empty progress.
+    return {next:items ? {...collection,bandItems:next.bandItems} : next,bad};
   }
   form.oninput=update;
   form.onsubmit=e=>{
@@ -120,7 +122,8 @@ export function openBatchEditor({master,collection,target,bandId,items,drafts,le
   dialog.onclose=()=>dialog.remove();
   update();
   document.body.append(dialog);
+  const first=form.querySelector<HTMLInputElement>('section:not([hidden]) input');
+  if(first)first.autofocus=true;
   dialog.showModal();
   dialog.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
-  form.querySelector<HTMLInputElement>('section:not([hidden]) input')?.focus();
 }

@@ -51,9 +51,16 @@ export function materialResults({materials,supplies,missing,active}:ResourceResu
   if(!materials)return warning+'<p>素材定義と共通育成条件を確認してください。</p>';
   const reasons=[...new Set([...materials.issues.map(i=>i.reason),...materials.pendingRequirements.map(i=>i.reason??'必要量が未確認です')])];
   const byId=new Map(materials.rows.map(row=>[row.resource.id,row]));
+  const inventory=new Map<string,typeof materials.breakdown>();
+  for(const entry of materials.breakdown){
+    if(entry.destination!=='inventory')continue;
+    const group=inventory.get(entry.resourceId)??[];
+    group.push(entry);
+    inventory.set(entry.resourceId,group);
+  }
   const rows=resourcesForDisplay(materials.rows.map(r=>r.resource)).map(resource=>{
     const r=byId.get(resource.id)!;
-    const sources=materials.breakdown.filter(e=>e.destination==='inventory'&&e.resourceId===resource.id);
+    const sources=inventory.get(resource.id)??[];
     const rates=supplies.filter(e=>e.resourceId===resource.id).map(e=>{
       const unit=e.period===7?'スター':'シール';
       return `${e.name} ／ 1回 ${num(e.price)}${unit}で ${num(e.quantity)}（${r.beforeSupply?num(e.quantity/r.beforeSupply)+'日分':'通常供給なしのため換算不可'}）× ${num(e.count)}回 ＝ ${num(e.quantity*e.count)} / ${e.period===7?"週":"月"}`;

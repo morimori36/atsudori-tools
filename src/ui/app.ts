@@ -113,9 +113,7 @@ export function mountApp(root: HTMLElement, storageOverride?:StoragePort): void 
   const manualProgressFields = () => {const labels=rankRules.labels();return Object.fromEntries(editableProgressKeys.map(key=>[key,labels[key]??(key==='bondRankTotal'?'絆合計':'クリア数')]));};
   const trainingSettings = createTrainingSettings(storage);
   const economy = createEconomyView(()=>({master,collection,protected:!allowWrites||!allowCatalogWrites,message:storageMessage||catalogStorageMessage}),next=>{
-    const previous=collection;
-    try { persist(next); } catch(error) { saved=false;storageMessage=errorMessage(error); }
-    if(!saved)collection=previous;
+    persist(next,true);
     return saved;
   },trainingSettings,syncSaveState);
   const conversionExport = createConversionExport(storage, () => ({master,collection,rules:rankRules.current(),protected:!allowWrites || !allowCatalogWrites}), download, trainingSettings);
@@ -300,8 +298,8 @@ export function mountApp(root: HTMLElement, storageOverride?:StoragePort): void 
       if (list.isConnected) ratingBandListOpen = list.open;
     });
     const selected = root.querySelector<HTMLElement>('.band-result');
-    root.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('[data-rating-pick]').forEach(control => {
-      control.addEventListener(control.tagName === 'SELECT' ? 'change' : 'click', () => {
+    root.querySelectorAll<HTMLButtonElement>('[data-rating-pick]').forEach(control => {
+      control.addEventListener('click', () => {
         const kind = control.dataset.ratingPick;
         const id = Number(control.value);
         const bandId = Number(selected!.dataset.band);
@@ -317,9 +315,7 @@ export function mountApp(root: HTMLElement, storageOverride?:StoragePort): void 
         const mobileBand = control.closest('.rating-band-list');
         if (mobileBand) ratingBandListOpen = false;
         render();
-        const selector = control.tagName === 'SELECT'
-          ? `select[data-rating-pick="${kind}"]`
-          : `button[data-rating-pick="${kind}"][aria-pressed="true"]`;
+        const selector = `button[data-rating-pick="${kind}"][aria-pressed="true"]`;
         const focus = mobileBand ? root.querySelector<HTMLElement>('.rating-band-list > summary')
           : root.querySelector<HTMLElement>(selector);
         focus?.focus({preventScroll: true});
@@ -332,6 +328,8 @@ export function mountApp(root: HTMLElement, storageOverride?:StoragePort): void 
       const bandId=Number(button.closest<HTMLElement>('.band-result')!.dataset.band);
       const scroll=root.querySelector('.lineup')!.scrollLeft;
       const strip=root.querySelector('.color-strip')!.scrollLeft;
+      // Pointer activation in Safari need not focus the button. Give the native dialog a return target.
+      button.focus({preventScroll:true});
       openBatchEditor({master,collection,bandId,items:button.dataset.batch==='1',drafts:progressDraft,levels:itemLevelChoices,
         target:()=>applyTrainingConditions(master,collection,trainingConditions(trainingSettings.current())),
         commit(next,keys){
