@@ -1,14 +1,13 @@
-import { createSealBudgetView } from './seal-budget';
+import { openBatchEditor } from './batch';
 import { collectionCardAttributes, collectionCardIdentity, editableStages } from './collection-card';
 import { createResourceInventoryView } from './resource-inventory';
 import { createEconomyView } from './economy';
-import { createStarBudgetView } from './star-budget';
 import { createCharacterExpView } from './character-exp';
 import { applyTrainingConditions } from '../app/training-conditions';
 import { trainingConditions } from '../app/hypothetical-training';
 import { stampsMarkup, bindStamps } from './stamps';
 import { automaticCharacterProgress } from '../domain/character-rank/automatic-progress';
-import { cardIdentity, rarity } from './card-identity';
+import { rarity } from './card-identity';
 import { bandItemsForDisplay } from './band-item-order';
 import { progressCharacters, characterDisplayOrder, characterRowsForDisplay } from './character-order';
 import { createMaterialsPage, bindMaterialCopy, materialShortageText } from './materials';
@@ -55,12 +54,11 @@ import { createEventPlanner } from './event-planner';
 import { createRankRules } from './rank-rules';
 import { createConversionExport } from './conversion-export';
 
-import { navigationGroups, routeFromHash, bindNavigation } from './navigation';
+import { navigationGroups, isLegacyResource, routeFromHash, bindNavigation } from './navigation';
 import type { Tab } from './navigation';
+const resourceHeading:[string,string]=['リソースシミュレーター','支出を変えて、4つのパスの収支と素材の集まり方を比較します。行を選ぶと内訳が切り替わります。'];
 const headings: Record<Tab, [string, string]> = {
-  'seal-budget': ['シール予算', 'ガチャ収入期待値と月上限交換によるシールの月次収支を試算します。'],
-  'star-budget': ['スター予算', '毎週の全交換予算とスターの週平均供給を、アワーノーツパス4種類で比較します。'],
-  economy: ['素材別充足日数', '通常プレイと標準イベントの日平均供給から、育成素材の充足日数を概算します。'],
+  resources:resourceHeading, economy:resourceHeading, 'star-budget':resourceHeading, 'seal-budget':resourceHeading,
   inventory: ['素材在庫', '素材の現在庫を登録します。変更は自動保存されます。'],
   materials: ['必要素材', '共通育成条件で必要な素材と、素材別の消費内訳を確認します。'],
   event: ['イベント周回プランナー', '通常とチャレンジの候補を比較し、目標イベントptまでの最小周回数を計算します。'],
@@ -89,9 +87,9 @@ function fixed(value: FormDataEntryValue | null, digits: number, label: string):
 }
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
-export function mountApp(root: HTMLElement): void {
+export function mountApp(root: HTMLElement, storageOverride?:StoragePort): void {
   let storage: StoragePort | undefined;
-  try { storage = window.localStorage; } catch { storage = undefined; }
+  try { storage = storageOverride??window.localStorage; } catch { storage = undefined; }
   const loadedCatalog = loadCatalog(storage);
   let master: Masterdata = loadedCatalog.status === 'loaded' ? loadedCatalog.value : emptyCatalog();
   let allowCatalogWrites = loadedCatalog.status !== 'invalid';
@@ -107,42 +105,25 @@ export function mountApp(root: HTMLElement): void {
   let storageMessage = loaded.status === 'invalid' ? `保存データを読み込めません。元JSONを保持しています。${loaded.error}`
     : loaded.status === 'unavailable' ? loaded.error : '';
   let active: Tab = routeFromHash(location.hash);
-  history.replaceState(null, '', `${location.pathname}${location.search}#${active}`);
+  history.replaceState(null, '', `#${active}`);
   history.scrollRestoration = 'manual';
   const manualDraft = new Map<string, {value: string; checked: boolean}>();
   const eventPlanner = createEventPlanner(storage, syncSaveState);
-  const starBudget = createStarBudgetView(
-    () => ({master, collection, protected: !allowWrites || !allowCatalogWrites, unsaved: !saved || !catalogSaved, message: storageMessage || catalogStorageMessage}),
-    next => {
-      const previous = collection;
-      try { persist(next); } catch (error) { saved = false; storageMessage = errorMessage(error); }
-      if (!saved) collection = previous;
-      return saved;
-    }, syncSaveState);
-  const sealBudget = createSealBudgetView(
-    () => ({master, collection, protected: !allowWrites || !allowCatalogWrites, unsaved: !saved || !catalogSaved, message: storageMessage || catalogStorageMessage}),
-    next => {
-      const previous = collection;
-      try { persist(next); } catch (error) { saved = false; storageMessage = errorMessage(error); }
-      if (!saved) collection = previous;
-      return saved;
-    }, syncSaveState);
   const rankRules = createRankRules(()=>master);
-  const manualProgressFields = () => {const labels=rankRules.labels();return Object.fromEntries(editableProgressKeys.map(key=>[key,labels[key]??`進捗 ${key}`]));};
+  const manualProgressFields = () => {const labels=rankRules.labels();return Object.fromEntries(editableProgressKeys.map(key=>[key,labels[key]??(key==='bondRankTotal'?'絆合計':'クリア数')]));};
   const trainingSettings = createTrainingSettings(storage);
   const economy = createEconomyView(()=>({master,collection,protected:!allowWrites||!allowCatalogWrites,message:storageMessage||catalogStorageMessage}),next=>{
-    const previous=collection;
-    try { persist(next); } catch(error) { saved=false;storageMessage=errorMessage(error); }
-    if(!saved)collection=previous;
+    persist(next,true);
     return saved;
   },trainingSettings,syncSaveState);
   const conversionExport = createConversionExport(storage, () => ({master,collection,rules:rankRules.current(),protected:!allowWrites || !allowCatalogWrites}), download, trainingSettings);
   let ratingMode: 'current' | 'potential' = 'current';
   let ratingBandId: number | undefined;
   const ratingColors = new Map<number, number>();
-  const ratingCharacters = new Map<string, number>();
+
   let ratingBandListOpen = false;
-  const expView={targetRank:30};
+  const defaultGoal=()=>master.characterRankLevels.includes(30)?30:master.characterRankLevels.at(-1)??30;
+  const expView={targetRank:defaultGoal()};
   let characterExpView:ReturnType<typeof createCharacterExpView>|undefined;
   let inventoryView:ReturnType<typeof createResourceInventoryView>|undefined;
   const inventoryState = {query:'',drafts:new Map<string,string>()};
@@ -183,7 +164,8 @@ export function mountApp(root: HTMLElement): void {
     cancelAutosaves(); drafts.clear(); inventoryState.drafts.clear(); importReadId++;
     allowCatalogWrites = true;
     catalogReadId++;
-    master = candidate; collection = nextCollection;
+    master = candidate; collection = nextCollection; economy.clearDraft();
+    if(!master.characterRankLevels.includes(expView.targetRank))expView.targetRank=defaultGoal();
     // Keep edits for surviving targets, but never reinsert IDs removed by a catalog update.
     for (const name of progressDraft.keys()) {
       const character = /^(?:rank|progress)-(\d+)(?:-|$)/.exec(name);
@@ -214,13 +196,14 @@ export function mountApp(root: HTMLElement): void {
     catch (error) { notice = { error: true, text: errorMessage(error) }; }
     render();
   }
-  function choice(value: Choice<{ id: number }>, kind: CardKind): string {
+  function choice(value: Choice<{ id: number }>, kind: CardKind, displayed:Collection): string {
     if (value.status === 'none') return '<span class="muted">なし</span>';
     const candidates = value.status === 'selected' ? [value.candidate] : value.candidates;
     return `<span class="rating-choices">${candidates.map(({ id }) => {
       const card = master[kind].find(row => row.id === id);
       if (!card) return '<span class="muted">カードのマスタ未登録</span>';
-      return `<button type="button" class="rating-candidate" data-rating-edit="${kind}" data-card-id="${id}" aria-haspopup="dialog" aria-label="${escape(card.name)}［${escape(card.title)}］の所持・育成を編集">${cardIdentity(card)}</button>`;
+      const lv=kind==='members'?displayed.members.find(m=>m.cardId===id)?.level:displayed.snaps.find(m=>m.supportCardId===id)?.level;
+      return `<button type="button" class="rating-candidate" data-rating-edit="${kind}" data-card-id="${id}" aria-haspopup="dialog" aria-label="${escape(card.name)}［${escape(card.title)}］の所持・育成を編集" title="${escape(card.name)}［${escape(card.title)}］"><b>Lv ${lv??'—'}</b><span><small class="rarity-badge" data-rarity="${card.rarity}">${escape(rarity(card.rarity))}</small> · ${escape(card.title||card.name)}</span><span class="sr-only"><small class="card-type-label">${cardTypeName(card.cardType)}</small>${escape(card.name)}［${escape(card.title)}］</span></button>`;
     }).join('')}</span>`;
   }
   function noteMarker(notes: readonly string[], id: string, label: string): string {
@@ -258,7 +241,9 @@ export function mountApp(root: HTMLElement): void {
   function ratingPage(): string {
     const controls = `<div class="rating-mode"><fieldset class="filter-group"><legend class="sr-only">評価値の表示</legend><div class="filter-options">${([['current', '現在'], ['potential', '育成後']] as const).map(([value, label]) => `<label><input type="radio" name="rating-mode" value="${value}" ${ratingMode === value ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset></div>${trainingSettingsMarkup(trainingSettings)}`;
     if ((!master.members.length && !master.snaps.length) || catalogIssues(master).length) return missingCatalog() + controls;
-    const bands = ratingMode === 'potential' ? simulateTrainingEvaluation(master,collection,trainingSettings.current()).after.bands : summarizeBands(evaluateCollection(master,collection,collection,rankRules.current()));
+    const projection = ratingMode === 'potential' ? simulateTrainingEvaluation(master,collection,trainingSettings.current()) : undefined;
+    const displayed=projection?.target??collection;
+    const bands = projection?.after.bands ?? summarizeBands(evaluateCollection(master,collection,collection,rankRules.current()));
     const colors = bands.flatMap(b => b.colors);
     if (!colors.length) return `${controls}<section class="panel empty"><div class="empty-symbol">＋</div><h2>所持データから始める</h2>
       <p>メンバーとスナップを登録し、キャラクターランク・アイテムを設定すると、登録分の評価値を確認できます。</p>
@@ -267,55 +252,45 @@ export function mountApp(root: HTMLElement): void {
     const color = band.colors.find(row => row.cardType === ratingColors.get(band.bandId)) ?? band.colors[0]!;
     const colorKey = `${band.bandId}:${color.cardType}`;
     const names = master.characters.filter(row => row.bandId === band.bandId);
-    const characters = characterRowsForDisplay(summarizeCharacters(color), names, row => row.characterId);
-    const character = characters.find(row => row.characterId === ratingCharacters.get(colorKey)) ?? characters[0]!;
+    const characters = summarizeCharacters(color);
     const bandName = (id: number) => escape(master.bands.find(row => row.id === id)!.name);
-    const characterName = (id: number) => escape(names.find(row => row.id === id)!.name);
     const total = (row: {rating: number | null; subtotal: number}) => row.rating === null
       ? `<strong>—</strong><small>合計は保留</small><small>計算済み小計 ${number(row.subtotal)}</small>`
       : `<strong>${number(row.rating)}</strong>`;
-    const optionTotal = (row: {rating: number | null; subtotal: number}) => row.rating === null
-      ? `保留（小計 ${number(row.subtotal)}）` : number(row.rating);
     const bandButtons = bands.map(row => `<button type="button" data-rating-pick="band" value="${row.bandId}" aria-pressed="${row === band}"><span>${bandName(row.bandId)}</span><span>${total(row)}</span></button>`).join('');
     const bandPicker = bands.length > 1 ? `<div class="rating-band-picker">
       <fieldset class="rating-band-buttons"><legend>バンド別合計</legend>${bandButtons}</fieldset>
       <details class="rating-band-list" ${ratingBandListOpen ? 'open' : ''}><summary><span>バンド別合計<small>${bandName(band.bandId)}</small></span><span>${total(band)}</span></summary>
         <div class="rating-band-buttons" role="group" aria-label="バンド別合計">${bandButtons}</div></details></div>` : '';
-    const colorButtons = band.colors.map(row => `<button type="button" data-rating-pick="color" value="${row.cardType}" aria-pressed="${row === color}" style="--rating-color: ${cardTypeAccent(row.cardType)}"><span>${cardTypeName(row.cardType)}</span><span>${total(row)}</span></button>`).join('');
-    const characterButtons = characters.map(row => `<button type="button" data-rating-pick="character" value="${row.characterId}" aria-pressed="${row === character}"><span>${characterName(row.characterId)}</span><span>${total(row)}</span></button>`).join('');
-    const colorOptions = band.colors.map(row => `<option value="${row.cardType}" ${row === color ? 'selected' : ''}>${cardTypeName(row.cardType)}　${optionTotal(row)}</option>`).join('');
-    const characterOptions = characters.map(row => `<option value="${row.characterId}" ${row === character ? 'selected' : ''}>${characterName(row.characterId)}</option>`).join('');
+    const colorButtons = band.colors.map(row => `<button type="button" class="${row===color?'color-total':''}" data-rating-pick="color" value="${row.cardType}" aria-pressed="${row === color}" style="--rating-color: ${cardTypeAccent(row.cardType)}"><span>${cardTypeName(row.cardType)}</span><span>${total(row)}</span></button>`).join('');
+    const columns=characterDisplayOrder([...names].sort((a,b)=>a.id-b.id)).map(c=>{
+      const row=characters.find(r=>r.characterId===c.id);
+      return `<section class="lineup-column rating-breakdown" data-rating-character="${c.id}">
+        <h3 tabindex="-1">${escape(c.name)}</h3><div class="lineup-sum character-total">${row?total(row):'<span>カードなし</span>'}</div>
+        <div class="slot-label">メンバー</div><div class="slot-label snap-label">スナップ</div>
+        <div class="lineup-slots">${[0,1,2].map(i=>{
+          const slot=row?.slots[i];
+          const key=`note-${colorKey.replace(':','-')}-${c.id}-${i}`;
+          const member=slot?.selection.member;
+          const snap=slot?.selection.snap;
+          const slotKey=member?.status==='selected'?`member-${member.candidate.id}`:`character-${c.id}-slot-${i+1}`;
+          return `<div class="lineup-slot" ${slot?`data-rating-slot="${slotKey}"`:'data-empty-slot'} data-position="${i}" role="group" aria-label="枠 ${i+1}">
+            <div data-rating-role="member">${member?choice(member,'members',displayed):'—'}</div>
+            <div data-rating-role="snap">${snap?choice(snap,'snaps',displayed):'—'}</div>
+            <div class="lineup-score">${slot?.result?`<strong class="slot-rating">${number(slot.result.bandRating)}</strong>`:slot?`<span>${slot.selection.status==='resolved'?'入力待ち':'選出未確定'}</span>`:'—'}
+              ${slot?noteMarker(slot.reasons,key,'計算待ちの理由'):''}</div>
+          </div>`;
+        }).join('')}</div>
+      </section>`;
+    }).join('');
     return `<div class="rating-controls">${controls}</div><section class="panel band-result" data-band="${band.bandId}" data-color="${color.cardType}">
-      ${bandPicker}<div class="panel-heading"><h2 tabindex="-1">${bandName(band.bandId)}</h2><div class="rating-total"><span>バンド合計</span>${total(band)}</div></div>
-      <div class="rating-workspace">
-        <div class="rating-rail">
-          <fieldset><legend>色別合計</legend>${colorButtons}</fieldset>
-          <fieldset><legend>キャラクター</legend>${characterButtons}</fieldset>
-        </div>
-        <div class="rating-pickers">
-          <div><label for="rating-color">色別合計</label><select id="rating-color" data-rating-pick="color">${colorOptions}</select></div>
-          <div><label for="rating-character">キャラクター</label><select id="rating-character" data-rating-pick="character">${characterOptions}</select></div>
-        </div>
-        <section class="rating-breakdown" aria-labelledby="rating-character-heading" data-rating-character="${character.characterId}">
-          <div class="rating-breakdown-heading" style="--rating-color: ${cardTypeAccent(color.cardType)}">
-            <div><div class="color-total"><span>${cardTypeName(color.cardType)}の合計</span>${total(color)}</div><h3 id="rating-character-heading" tabindex="-1">${characterName(character.characterId)}</h3></div>
-            <div class="character-total"><span>キャラ合計</span>${total(character)}</div>
-          </div>
-          ${character.slots.map((slot, i) => {
-            const slotKey = slot.selection.member.status === 'selected' ? `member-${slot.selection.member.candidate.id}` : `character-${character.characterId}-slot-${i + 1}`;
-            const key = `note-${colorKey.replace(':', '-')}-${slotKey}`;
-            return `<section class="rating-slot-card" data-rating-slot="${slotKey}" aria-labelledby="${key}-heading">
-              <h4 id="${key}-heading">枠 ${i + 1}</h4>
-              <div class="rating-slot-value"><span>枠評価値</span>${slot.result ? `<strong class="slot-rating">${number(slot.result.bandRating)}</strong>`
-                : `<span class="pending-pill">${slot.selection.status === 'resolved' ? '入力待ち' : '選出未確定'}</span>`}</div>
-              <div class="rating-slot-card-field" data-rating-role="member"><h5>メンバー</h5>${choice(slot.selection.member, 'members')}</div>
-              <div class="rating-slot-card-field" data-rating-role="snap"><h5>スナップ</h5>${choice(slot.selection.snap, 'snaps')}</div>
-              <div class="rating-slot-notes">${noteMarker(slot.reasons, key + '-pending', '計算待ちの理由')}</div>
-            </section>`;
-          }).join('')}
-        </section>
-      </div>
-    </section>`;
+      ${bandPicker}<div class="lineup-body">
+      <div class="panel-heading"><div><h2 tabindex="-1">${bandName(band.bandId)}</h2><div class="rating-total"><span>バンド合計</span>${total(band)}</div></div>
+      <div class="batch-links">${['キャラランク','バンドアイテム'].map((label,i)=>`<button type="button" class="secondary" aria-haspopup="dialog" data-batch="${i}" ${allowWrites&&allowCatalogWrites?'':'disabled'}>${label}の一括編集</button>`).join('')}</div></div>
+      <fieldset class="color-strip"><legend class="sr-only">色別合計</legend>${colorButtons}</fieldset>
+      <div class="lineup" role="region" tabindex="0" aria-label="${cardTypeName(color.cardType)}の内訳" style="--columns:${names.length};--tone:${cardTypeAccent(color.cardType)}">${columns}</div>
+      <small class="muted">各枠の下に評価値を表示します。カードを選ぶと実際の所持・育成を編集できます。</small>
+      </div></section>`;
   }
   function bindRatingNavigation(): void {
     const list = root.querySelector<HTMLDetailsElement>('.rating-band-list');
@@ -323,8 +298,8 @@ export function mountApp(root: HTMLElement): void {
       if (list.isConnected) ratingBandListOpen = list.open;
     });
     const selected = root.querySelector<HTMLElement>('.band-result');
-    root.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('[data-rating-pick]').forEach(control => {
-      control.addEventListener(control.tagName === 'SELECT' ? 'change' : 'click', () => {
+    root.querySelectorAll<HTMLButtonElement>('[data-rating-pick]').forEach(control => {
+      control.addEventListener('click', () => {
         const kind = control.dataset.ratingPick;
         const id = Number(control.value);
         const bandId = Number(selected!.dataset.band);
@@ -335,24 +310,40 @@ export function mountApp(root: HTMLElement): void {
         } else if (kind === 'color') {
           if (id === color) return;
           ratingColors.set(bandId, id);
-        } else {
-          if (String(id) === root.querySelector<HTMLElement>('[data-rating-character]')!.dataset.ratingCharacter) return;
-          ratingCharacters.set(`${bandId}:${color}`, id);
         }
         if (list) ratingBandListOpen = list.open;
         const mobileBand = control.closest('.rating-band-list');
         if (mobileBand) ratingBandListOpen = false;
         render();
-        const selector = control.tagName === 'SELECT'
-          ? `select[data-rating-pick="${kind}"]`
-          : `button[data-rating-pick="${kind}"][aria-pressed="true"]`;
+        const selector = `button[data-rating-pick="${kind}"][aria-pressed="true"]`;
         const focus = mobileBand ? root.querySelector<HTMLElement>('.rating-band-list > summary')
           : root.querySelector<HTMLElement>(selector);
         focus?.focus({preventScroll: true});
+        if(kind==='color')focus?.scrollIntoView({block:'nearest',inline:'nearest'});
       });
     });
   }
   function bindRatingEditors(): void {
+    root.querySelectorAll<HTMLButtonElement>('[data-batch]').forEach(button=>button.onclick=()=>{
+      const bandId=Number(button.closest<HTMLElement>('.band-result')!.dataset.band);
+      const scroll=root.querySelector('.lineup')!.scrollLeft;
+      const strip=root.querySelector('.color-strip')!.scrollLeft;
+      // Pointer activation in Safari need not focus the button. Give the native dialog a return target.
+      button.focus({preventScroll:true});
+      openBatchEditor({master,collection,bandId,items:button.dataset.batch==='1',drafts:progressDraft,levels:itemLevelChoices,
+        target:()=>applyTrainingConditions(master,collection,trainingConditions(trainingSettings.current())),
+        commit(next,keys){
+          persist(next,true);
+          if(!saved)throw Error(storageMessage||'保存に失敗しました。');
+          keys.forEach(key=>progressDraft.delete(key));
+          render();
+          const lineup=root.querySelector('.lineup');
+          if(lineup)lineup.scrollLeft=scroll;
+          const colors=root.querySelector('.color-strip');
+          if(colors)colors.scrollLeft=strip;
+          queueMicrotask(()=>root.querySelector<HTMLElement>(`[data-batch="${button.dataset.batch}"]`)?.focus({preventScroll:true}));
+        }});
+    });
     root.querySelectorAll<HTMLButtonElement>('[data-rating-edit]').forEach(button => {
       button.addEventListener('click', () => {
         const kind = button.dataset.ratingEdit as CardKind;
@@ -393,6 +384,8 @@ export function mountApp(root: HTMLElement): void {
     const band = button.closest<HTMLElement>('.band-result')!;
     const character = button.closest<HTMLElement>('[data-rating-character]')!;
     const row = button.closest<HTMLElement>('[data-rating-slot]')!;
+    const left=band.querySelector('.lineup')!.scrollLeft;
+    const strip=band.querySelector('.color-strip')!.scrollLeft;
     const offsets = [button, row, character, band].map(el => el.getBoundingClientRect().top);
     const x = window.scrollX, y = window.scrollY;
     return committed => {
@@ -406,7 +399,11 @@ export function mountApp(root: HTMLElement): void {
       const currentCharacter = currentBand?.dataset.color === band.dataset.color
         ? currentBand?.querySelector<HTMLElement>(`[data-rating-character="${character.dataset.ratingCharacter}"]`)
         : undefined;
-      const sameRow = currentCharacter?.querySelector<HTMLElement>(`[data-rating-slot="${row.dataset.ratingSlot}"]`);
+      const lineup=currentBand?.querySelector('.lineup');
+      if(lineup)lineup.scrollLeft=left;
+      const colors=currentBand?.querySelector('.color-strip');
+      if(colors)colors.scrollLeft=strip;
+      const sameRow = currentCharacter?.querySelector<HTMLElement>(`[data-rating-slot="${row.dataset.ratingSlot}"]`) ?? currentCharacter?.querySelector<HTMLElement>(`[data-position="${row.dataset.position}"]`);
       const selector = `[data-rating-edit="${button.dataset.ratingEdit}"][data-card-id="${button.dataset.cardId}"]`;
       const sameCard = sameRow?.querySelector<HTMLElement>(selector) ?? currentCharacter?.querySelector<HTMLElement>(selector);
       const anchors = [sameCard, sameRow, currentCharacter, currentBand];
@@ -512,13 +509,9 @@ export function mountApp(root: HTMLElement): void {
     const trained=applyTrainingConditions(master,collection,trainingConditions(trainingSettings.current()));
     const theory = !allowWrites || !allowCatalogWrites || !band ? {status:'pending' as const,reason:'有効なマスタと所持データを登録してください。'} : estimateBondRankTheory(master,trained,band!.id);
     characterExpView=createCharacterExpView(master,collection,trainingSettings.current(),trained,expView,!allowWrites || !allowCatalogWrites);
-    return `${rankRules.current()?'':'<p class="alert">ランク定義未登録または不一致：推定は未算出です。JSON Import / Exportでランク定義を含むマスタJSONをImportしてください。手入力値・進捗は保持します。</p><button class="secondary" data-tab="exchange">JSON Import / Exportを開く</button>'}${trainingSettingsMarkup(trainingSettings)}${characterExpView.targetMarkup}<form id="progress-form" data-edit-scope="characters"><div class="progress-overview"><p data-total-character-rank>総合キャラクターランク <strong>${sumCharacterRanks(ranks)?.toLocaleString('ja-JP')??'未算出'}</strong></p><span class="muted">各キャラクターの使用ランク合計</span><label class="inline-field" for="tgwRank"><span>TGWランク</span><input name="tgwRank" id="tgwRank" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" placeholder="不明" value="${draftValue('tgwRank', collection.tgwRank)}"></label></div>
-      <details class="panel" data-progress-section="total-rank"><summary>総合ランクボーナス <span data-total-rank-bonus>使用する加算値：${bonus.bonus===null?'未設定':`+${bonus.bonus}`}（${bonus.source==='manual'?'手入力':bonus.source==='rules'?'ランク定義から算出':'評価値は保留'}）</span></summary>
-      <label class="inline-field" for="totalRankBonus"><span>各パラメータへの加算値（上書き）</span><input name="totalRankBonus" id="totalRankBonus" type="number" inputmode="numeric" min="0" max="${Number.MAX_SAFE_INTEGER}" step="1" placeholder="定義から算出" value="${draftValue('totalRankBonus', collection.totalRankBonus)}"></label><p class="muted">ゲームの総合ランクボーナス欄の数値を入力できます。空欄はランク定義のボーナス表を使います。個人ランク分を含む合計ボーナスとは別です。</p></details>
-      <section class="progress-section" aria-labelledby="character-ranks-heading"><h2 id="character-ranks-heading">キャラクターランク</h2>
-      <details class="rank-help" data-progress-section="bond-help"><summary>育成理論値とは</summary><p>保存済みの所持カードを共通育成条件まで育て、同一バンドの絆を最大にした場合の理論キャラランクです。各ペアは1から始まり、上限は2人のキャラランクの小さい方として反復計算します。手動ランク上書きと絆合計の手入力は使いません。通常の使用ランク・評価値・保存値には反映しません。</p><p>編集中の進捗は保存後に反映します。未入力進捗は加算せず、バンド内の他キャラの未入力も影響します。実機で確定した到達値ではありません。</p>${theory.status === 'pending' ? `<p data-bond-reason>未算出：${escape(theory.reason)}</p>` : ''}</details>
+    return `${rankRules.current()?'':'<p class="alert">ランク定義未登録または不一致：推定は未算出です。JSON Import / Exportでランク定義を含むマスタJSONをImportしてください。手入力値・進捗は保持します。</p><button class="secondary" data-tab="exchange">JSON Import / Exportを開く</button>'}<form id="exp-goal-form"></form><form id="progress-form" data-edit-scope="characters">      <section class="progress-section" aria-labelledby="character-ranks-heading"><h2 class="sr-only" id="character-ranks-heading">キャラクターランク</h2><div class="rank-top">${characterExpView.targetMarkup}
       <div class="progress-targets" role="group" aria-label="バンド">${master.bands.map(b => `<button type="button" data-progress-band="${b.id}" aria-pressed="${b.id===band?.id}">${escape(b.name)}</button>`).join('')}</div>
-      <p class="muted progress-scroll-hint">横にスクロールして編集できます</p>
+      </div><p class="muted">現在ランクは入力中の進捗で推定します。理論ランク・EXPは保存後に更新します。</p>
       <div class="progress-cards" data-progress-scroll="characters" role="region" aria-label="キャラクターランクの編集欄" tabindex="0">${characters.map(c => {
         const rank = ranks.find(r=>r.id===c.id)!;
         const automatic = automaticCharacterProgress(master,collection,c.id);
@@ -530,15 +523,19 @@ export function mountApp(root: HTMLElement): void {
         }).join(''):'';
         return `<article class="panel progress-card character-rank" data-character-rank="${c.id}" data-bond-character="${c.id}"><h2>${escape(c.name)}</h2><div data-rank-summary><span>現在ランク <strong data-effective-rank>${rank.effectiveRank??'未算出'}</strong></span><span class="rank-source" data-rank-source ${rank.overrideRank===undefined&&rank.estimatedRank!==null?'hidden':''}>${rank.overrideRank===undefined?rank.estimatedRank===null?'定義未登録・不一致':'':'手動上書き中'}</span></div>
           ${characterExpView!.summary(c.id,`<div class="bond-rank"><span>育成理論値</span><strong data-bond-final aria-label="育成理論値">${theoretical ? number(theoretical.finalRank) : '未算出'}</strong>${uncertain ? '<small>バンド内の進捗に未入力あり</small>' : ''}</div>`)}
-          <details data-progress-section="rank-input-${c.id}"><summary>進捗・ランク入力</summary><div class="rank-editor"><section><h3>進捗入力</h3>
+          <section class="rank-direct">
           <div class="rank-list">${Object.entries(progressLabels).map(([key,label]) => `<label class="inline-field" for="progress-${c.id}-${key}"><span>${escape(label)}</span><input id="progress-${c.id}-${key}" name="progress-${c.id}-${key}" type="number" inputmode="numeric" min="0" max="${Number.MAX_SAFE_INTEGER}" step="1" placeholder="不明" value="${draftValue(`progress-${c.id}-${key}`, collection.characterProgress?.[c.id]?.[key as keyof CharacterProgress])}"></label>`).join('')}</div></section>
-          <section class="rank-override"><h3>ランク上書き</h3>
+          <details data-progress-section="rank-input-${c.id}"><summary>ランク上書き・詳細</summary><div class="rank-editor"><section class="rank-override"><h3>ランク上書き</h3>
           <label class="inline-field" for="rank-${c.id}"><span>手動で使用するランク</span><input name="rank-${c.id}" id="rank-${c.id}" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" placeholder="自動" value="${draftValue(`rank-${c.id}`, rank.overrideRank)}"></label>
           <button class="secondary" type="button" data-reset-rank="${c.id}">自動推定に戻す</button></section>
           <details data-progress-section="rank-details-${c.id}"><summary>EXP内訳・推定理由 <small data-missing-progress>${rank.missingProgress.length ? '進捗に未入力あり' : ''}</small></summary><section class="automatic-progress"><h3>自動算出</h3><p>楽曲クリア種類数：<strong data-automatic-songs>${automatic.songClears}</strong><small>（マスタから算出）</small></p><p>スタンプ所持種類数：<strong data-automatic-stamps>${automatic.stamps}</strong><small>（スタンプから算出）</small></p><button class="secondary" type="button" data-tab="stamps">スタンプを開く</button></section><p class="muted">推定 <span data-estimated-rank>${rank.estimatedRank??'—'}</span> · EXP <span data-rank-exp>${rank.exp??'—'}</span></p><p class="muted" data-rank-reason>${rankReason(rank)}</p><p class="muted">空欄は不明として加算しません。未入力・未確認の条件により、推定は実際より低くなる場合があります。定義に指定された項目を所持データから自動集計します。</p><ul class="rank-breakdown" data-rank-breakdown>${rankBreakdown(rank)}</ul></details></div></details>
           <details data-progress-section="bond-${c.id}"><summary>絆内訳</summary>${theory.status==='pending'?`<p class="warning" data-bond-reason>未算出：${escape(theory.reason)}</p>`:`<p>最終絆ランク合計 <strong aria-label="最終絆合計">${number(theoretical!.bondRankTotal)}</strong></p>${theoretical!.missingProgress.length?'<p class="muted">絆以外に未入力の進捗があります。</p>':''}<table class="bond-pairs"><thead><tr><th scope="col">相手</th><th scope="col">絆ランク</th></tr></thead><tbody>${bondPairs}</tbody></table>${!bondPairs?'<p>対象ペアなし</p>':''}`}</details>${characterExpView!.button(c.id)}</article>`;
       }).join('')}</div></section>
-      ${progressActions()}</form>`;
+      ${progressActions()}<div class="progress-overview"><p data-total-character-rank>総合キャラクターランク <strong>${sumCharacterRanks(ranks)?.toLocaleString('ja-JP')??'未算出'}</strong></p><span class="muted">各キャラクターの使用ランク合計</span><label class="inline-field" for="tgwRank"><span>TGWランク</span><input name="tgwRank" id="tgwRank" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" placeholder="不明" value="${draftValue('tgwRank', collection.tgwRank)}"></label></div>
+      <details class="panel" data-progress-section="total-rank"><summary>総合ランクボーナス <span data-total-rank-bonus>使用する加算値：${bonus.bonus===null?'未設定':`+${bonus.bonus}`}（${bonus.source==='manual'?'手入力':bonus.source==='rules'?'ランク定義から算出':'評価値は保留'}）</span></summary>
+      <label class="inline-field" for="totalRankBonus"><span>各パラメータへの加算値（上書き）</span><input name="totalRankBonus" id="totalRankBonus" type="number" inputmode="numeric" min="0" max="${Number.MAX_SAFE_INTEGER}" step="1" placeholder="定義から算出" value="${draftValue('totalRankBonus', collection.totalRankBonus)}"></label><p class="muted">ゲームの総合ランクボーナス欄の数値を入力できます。空欄はランク定義のボーナス表を使います。個人ランク分を含む合計ボーナスとは別です。</p></details>
+      <details class="rank-help" data-progress-section="bond-help"><summary>育成理論値とは</summary><p>保存済みの所持カードを共通育成条件まで育て、同一バンドの絆を最大にした場合の理論キャラランクです。各ペアは1から始まり、上限は2人のキャラランクの小さい方として反復計算します。手動ランク上書きと絆合計の手入力は使いません。通常の使用ランク・評価値・保存値には反映しません。</p><p>編集中の進捗は保存後に反映します。未入力進捗は加算せず、バンド内の他キャラの未入力も影響します。実機で確定した到達値ではありません。</p>${theory.status === 'pending' ? `<p data-bond-reason>未算出：${escape(theory.reason)}</p>` : ''}</details>
+</form>${trainingSettingsMarkup(trainingSettings)}`;
   }
 
   function exchangePage(): string {
@@ -570,9 +567,7 @@ export function mountApp(root: HTMLElement): void {
   }
   function pageBody(): string {
     if (active === 'event') return '<div id="event-planner"></div>';
-    if (active === 'economy') return '<div id="economy-simulator"></div>';
-    if (active === 'seal-budget') return '<div id="seal-budget"></div>';
-    if (active === 'star-budget') return '<div id="star-budget"></div>';
+    if (active === 'resources'||isLegacyResource(active)) return '<div id="economy-simulator"></div>';
     try { return catalogIssues(master).length && ['members','snaps','stamps','progress','items','materials','inventory'].includes(active) ? missingCatalog() : active === 'rating' ? ratingPage() : active === 'members' ? membersPage() : active === 'snaps' ? snapsPage() : active === 'stamps' ? stampsMarkup(master,collection,stampFilters) : active === 'progress' ? progressPage() : active === 'items' ? itemsPage() : active === 'materials' ? (!allowWrites || !allowCatalogWrites ? '<section class="panel"><p>保存データを保護中のため必要素材を計算できません。JSON Import / Exportで復旧してください。</p></section>' : createMaterialsPage(master,collection,trainingSettings).html) : active === 'inventory' ? (inventoryView=createResourceInventoryView(master,collection,inventoryState)).html : active === 'exchange' ? exchangePage() : manualPage(); }
     catch (error) { return '<section class="panel"><h2>入力データを確認してください</h2><p role="alert">' + escape(errorMessage(error)) + '</p></section>'; }
   }
@@ -586,13 +581,13 @@ export function mountApp(root: HTMLElement): void {
     root.innerHTML = `<header class="site-header"><button class="menu-toggle secondary" data-menu-open aria-controls="navigation-dialog" aria-expanded="false" aria-haspopup="dialog">メニュー</button><div class="brand"><span class="brand-mark" aria-hidden="true">ON</span><div><strong>atsudori-tools</strong><small>${title}</small></div></div>
       <div class="header-meta"><label class="theme-setting">表示 <select data-theme aria-label="表示テーマ"><option value="system">システム</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label><span class="save-state ${saved ? '' : 'unsaved'}" role="status">${saved ? 'ブラウザ内に保存' : '保存未完了'}</span></div></header>
       <dialog id="navigation-dialog" class="navigation-dialog" data-navigation-dialog aria-label="画面メニュー"><div class="menu-heading"><strong>画面メニュー</strong><button class="secondary" data-menu-close>閉じる</button></div></dialog>
-      <div class="layout"><nav class="navigation" aria-label="メインメニュー">${navigationGroups.map((group, index) => `<section class="navigation-group" aria-labelledby="nav-group-${index}"><h2 id="nav-group-${index}">${group.label}</h2>${group.tabs.map(([id, label]) => `<button data-tab="${id}" ${active === id ? 'class="active" aria-current="page"' : ''}>${label}${id === 'members' || id === 'snaps' ? `<span>${id === 'members' ? collection.members.length : collection.snaps.length}</span>` : ''}</button>`).join('')}</section>`).join('')}</nav>
+      <div class="layout"><nav class="navigation" aria-label="メインメニュー">${navigationGroups.map((group, index) => `<section class="navigation-group" aria-labelledby="nav-group-${index}"><h2 id="nav-group-${index}">${group.label}</h2>${group.tabs.map(([id, label]) => `<button data-tab="${id}" ${(active === id || id==='resources'&&isLegacyResource(active)) ? 'class="active" aria-current="page"' : ''}>${label}${id === 'members' || id === 'snaps' ? `<span>${id === 'members' ? collection.members.length : collection.snaps.length}</span>` : ''}</button>`).join('')}</section>`).join('')}</nav>
       <main class="${active === 'rating' ? 'rating-page' : active === 'progress' || active === 'items' ? 'progress-page' : ''}"><div class="page-heading"><h1 tabindex="-1">${title}</h1>${active === 'rating' ? '' : `<p>${description}</p>`}</div>
       <div id="autosave-warning" class="alert error" role="alert" hidden></div>
       ${notice ? `<div class="alert ${notice.error ? 'error' : 'success'}" role="${notice.error ? 'alert' : 'status'}">${escape(notice.text)}</div>` : ''}
       ${pageBody()}
       <footer><p>非公式ツールです。ゲームの運営・開発元とは関係ありません。計算結果は推定式によるもので、ゲーム内の結果を保証しません。</p>
-        <p><a href="https://github.com/morimori36/atsudori-tools/blob/main/docs/${active === 'seal-budget' ? 'seal-budget' : active === 'star-budget' ? 'star-budget' : active === 'event' ? 'event-planner' : active === 'economy' ? 'economy' : 'calculation'}.md" target="_blank" rel="noreferrer">計算と未検証範囲</a> · <a href="https://github.com/morimori36/atsudori-tools" target="_blank" rel="noreferrer">ソース</a> · <a href="./THIRD_PARTY_NOTICES.txt">権利表示</a></p></footer></main></div>`;
+        <p><a href="https://github.com/morimori36/atsudori-tools/blob/main/docs/${active === 'seal-budget' ? 'seal-budget' : active === 'star-budget' ? 'star-budget' : active === 'event' ? 'event-planner' : active === 'economy'||active==='resources' ? 'economy' : 'calculation'}.md" target="_blank" rel="noreferrer">計算と未検証範囲</a> · <a href="https://github.com/morimori36/atsudori-tools" target="_blank" rel="noreferrer">ソース</a> · <a href="./THIRD_PARTY_NOTICES.txt">権利表示</a></p></footer></main></div>`;
     root.querySelectorAll<HTMLDetailsElement>('#progress-form details[data-progress-section]').forEach(d=>{d.open=progressExpanded.get(d.dataset.progressSection!)??false;});
     const themeSelect = root.querySelector<HTMLSelectElement>('[data-theme]')!;
     themeSelect.value = getTheme();
@@ -624,9 +619,10 @@ export function mountApp(root: HTMLElement): void {
       syncSaveState();
     });
     if (active === 'event') eventPlanner.mount(root.querySelector<HTMLElement>('#event-planner')!);
-    if (active === 'economy') economy.mount(root.querySelector<HTMLElement>('#economy-simulator')!);
-    if (active === 'seal-budget') sealBudget.mount(root.querySelector<HTMLElement>('#seal-budget')!);
-    if (active === 'star-budget') starBudget.mount(root.querySelector<HTMLElement>('#star-budget')!);
+    if (active === 'resources' || isLegacyResource(active)) {
+      economy.mount(root.querySelector<HTMLElement>('#economy-simulator')!);
+      bindTrainingSettings(root,trainingSettings);
+    }
     if (active === 'exchange') conversionExport.mount(root.querySelector<HTMLElement>('#conversion-export')!);
     bindStamps(root,master,collection,stampFilters, ids => {
       const previous=collection;
@@ -637,7 +633,7 @@ export function mountApp(root: HTMLElement): void {
     });
     bindMembers(); bindSnaps(); bindProgress(); bindExchange(); bindManual(); bindNotes(); syncSaveState();
   }
-  trainingSettings.subscribe(()=>{if(active==='progress')refreshProgress();else if(active==='rating'||active==='materials'||active==='economy') preserveTrainingView(root,render);});
+  trainingSettings.subscribe(()=>{if(active==='progress')refreshProgress();else if(active==='rating'||active==='materials'||active==='resources'||isLegacyResource(active)) preserveTrainingView(root,render);});
   function memberFormValue(form: HTMLFormElement): OwnedMember {
     const data = new FormData(form);
     const result: OwnedMember = { cardId: Number(data.get('cardId')), level: Number(data.get('memberLevel')),
@@ -649,8 +645,8 @@ export function mountApp(root: HTMLElement): void {
     const state = root.querySelector<HTMLElement>('.save-state');
     if (state && (!allowWrites || !allowCatalogWrites)) {
       state.textContent = '保存データを保護中'; state.classList.add('unsaved');
-    } else if (active === 'event' || active === 'economy' || active === 'star-budget' || active === 'seal-budget') {
-      const eventState = active === 'seal-budget' ? sealBudget.saveState() : active === 'star-budget' ? starBudget.saveState() : active==='event'?eventPlanner.saveState():economy.saveState();
+    } else if (active === 'event' || active === 'resources' || isLegacyResource(active)) {
+      const eventState = active==='event'?eventPlanner.saveState():economy.saveState();
       if (state) { state.textContent = eventState.label; state.classList.toggle('unsaved', eventState.unsaved); }
     } else if (state) { state.textContent = !saved || !catalogSaved ? '保存未完了' : drafts.size || inventoryState.drafts.size || progressDraft.size ? '未保存の入力あり' : active === 'progress' || active === 'items' ? '保存済み' : '自動保存済み'; state.classList.toggle('unsaved', !saved || !catalogSaved || drafts.size > 0 || inventoryState.drafts.size > 0 || progressDraft.size > 0); }
     if (state) state.title = state.textContent ?? '';
@@ -893,7 +889,8 @@ export function mountApp(root: HTMLElement): void {
     };
     form.addEventListener('input', event => {
       const input = event.target as HTMLInputElement;
-      if (input.name) progressDraft.set(input.name, input.value);
+      if (!input.name) return;
+      progressDraft.set(input.name, input.value);
       update();
     });
     if (form.dataset.editScope === 'items') {
@@ -1021,9 +1018,9 @@ export function mountApp(root: HTMLElement): void {
   function navigate(tab: Tab, push = false): void {
     // Flush while the outgoing screen is still active, as for an ordinary render.
     flushAutosaves();
-    if (push && tab !== active) history.pushState(null, '', `${location.pathname}${location.search}#${tab}`);
+    if (push && tab !== active) history.pushState(null, '', `#${tab}`);
     active = tab; notice = undefined;
-    if (location.hash !== `#${tab}`) history.replaceState(null, '', `${location.pathname}${location.search}#${tab}`);
+    if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
     render();
     document.title = `${headings[active][0]} | atsudori-tools`;
     window.scrollTo({ top: 0, behavior: 'instant' });

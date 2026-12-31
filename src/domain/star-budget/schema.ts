@@ -1,3 +1,4 @@
+import {receiptSchema} from '../exchanges.ts';
 import { CURRENCY_SOURCES, PASS_GRADES, PRODUCT_IDS } from './model.ts';
 
 const integer = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
@@ -15,7 +16,7 @@ const definition = object({ revision: { type: 'string', pattern: '^[A-Za-z0-9][A
   season: object({ intervalDays: days, free: measure(), premium: measure() }),
   passes: object(Object.fromEntries(PASS_GRADES.map(grade => [grade, object({ periodDays: days, purchaseStars: measure(), dailyStars: measure(), priceYen: measure() })]))),
   starCompatibility: { enum: ['unconfirmed', 'assumed-usable', 'confirmed-usable', 'restricted'] }, starCompatibilityBasis: text,
-  products: { type: 'array', minItems: PRODUCT_IDS.length, maxItems: PRODUCT_IDS.length, items: product },
+  products: { type: 'array', minItems: PRODUCT_IDS.length, maxItems: PRODUCT_IDS.length, items: {...product,properties:{...product.properties,receipt:receiptSchema}} },
 });
 export const starBudgetDefinitionSchema = {
   ...definition,

@@ -1,3 +1,4 @@
+import {tierCounts} from '../exchanges';
 import {validateSealBudgetDefinition, validateSealBudgetScenario} from './validate';
 import type {DuplicateReward, SealBudgetDefinition, SealBudgetScenario, SealCardRule} from './model';
 import type {Collection} from '../../storage/collection';
@@ -9,6 +10,14 @@ export function calculateSealBudget(
   collection?: Pick<Collection, 'members' | 'snaps'> | null,
 ) {
   const d = validateSealBudgetDefinition(definition), s = validateSealBudgetScenario(scenario, d);
+  return calculateValidatedSeals(d, s, collection);
+}
+
+/** Internal to the planner. All plans share the definition and verified ownership. */
+export function calculateValidatedSeals(
+  d: SealBudgetDefinition, s: SealBudgetScenario,
+  collection?: Pick<Collection, 'members' | 'snaps'> | null,
+) {
   const notes = new Set<string>();
   const checked = (n: number): number => {
     if (!Number.isFinite(n) || Math.abs(n) > Number.MAX_SAFE_INTEGER) throw new Error('シール予算: 計算範囲を超えています');
@@ -61,7 +70,7 @@ export function calculateSealBudget(
     return {id: g.id, name: g.name, draws, member, snap, points, total: checked(member + snap + points)};
   });
   const expenses = d.products.map(p => ({id: p.id, name: p.name, selected: s.selectedProducts.includes(p.id),
-    total: s.selectedProducts.includes(p.id) ? p.tiers.reduce((sum, t) => checked(sum + multiply(t.sealCost, t.monthlyLimit, p.name + 'の価格・月上限')), 0) : 0}));
+    total: s.selectedProducts.includes(p.id) ? tierCounts(p,s).reduce<number>((sum, count,i) => checked(sum + multiply(p.tiers[i]!.sealCost, count, p.name + 'の価格・月上限')), 0) : 0}));
   const totalIncome = income.reduce((sum, r) => checked(sum + r.total), 0);
   const totalExpense = expenses.reduce((sum, r) => checked(sum + r.total), 0);
   return {income, expenses, totalIncome, totalExpense, balance: totalIncome - totalExpense, notes: [...notes]};

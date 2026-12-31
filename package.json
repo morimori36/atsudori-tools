@@ -21,7 +21,8 @@
     "test:publication": "node --test scripts/publication/*.test.mjs",
     "hooks:install": "node scripts/publication/install-hooks.mjs",
     "schema:write": "node scripts/export-schema.ts",
-    "test:private": "vitest run --config private-regression.config.ts"
+    "test:private": "vitest run --config private-regression.config.ts",
+    "prototype": "node scripts/prototype.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",

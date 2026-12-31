@@ -183,7 +183,7 @@ export function calculateStarBudget(input: StarBudgetInput) {
 /** Known contributions only for the integrated plan; weekly comparisons keep their existing unknown policy. */
 export function calculateKnownMonthlyPlan(input: StarBudgetInput,
   expenses: {quantity: number; periodDays: number; cost: number}[]) {
-  const {totals, cost} = calculateTotals(input, 30);
+  const {totals, cost, supply, comparisons} = calculateTotals(input, 30);
   const index = ['none', ...PASS_GRADES].indexOf(input.scenario.passPlan ?? 'none');
   const total = totals[index]!;
   const free = currencyTotals(input, 'free', 30)?.[index] ?? unknown('通貨内訳が未登録');
@@ -202,6 +202,7 @@ export function calculateKnownMonthlyPlan(input: StarBudgetInput,
   const freeAfterExchange = add(free.subtotal, negate(cost.subtotal));
   const paidExchange = freeAfterExchange.n < 0n ? negate(freeAfterExchange) : zero;
   return {
+    sources: [...supply, {name:'パス追加分', ...comparisons[index]!.passSupply}],
     income: numeric(total.subtotal), exchange: numeric(cost.subtotal), gachaExpense: numeric(gacha),
     balance: numeric(add(add(total.subtotal, negate(cost.subtotal)), negate(gacha))),
     freeIncome: numeric(free.subtotal), paidIncome: numeric(paid.subtotal),

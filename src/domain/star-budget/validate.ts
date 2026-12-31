@@ -1,3 +1,4 @@
+import {receipt} from '../exchanges.ts';
 import { strictObject } from '../../data/json';
 import { CURRENCY_SOURCES, PASS_GRADES, PRODUCT_IDS, PRODUCT_NAMES } from './model';
 import type { BudgetValue, StarBudgetInput, StarBudgetDefinition, StarBudgetScenario } from './model';
@@ -50,7 +51,8 @@ export function validateStarBudgetDefinition(value: unknown): StarBudgetDefiniti
   if (!Array.isArray(d.products) || d.products.length !== PRODUCT_IDS.length) fail('products', '全11商品の定義が必要です');
   const ids: unknown[] = [];
   for (const [index, product] of (d.products as unknown[]).entries()) {
-    const path = 'products[' + index + ']', row = strictObject(product, path, ['id', 'name', 'unlockRank', 'tiers']);
+    const path = 'products[' + index + ']', row = strictObject(product, path, ['id', 'name', 'unlockRank', 'tiers','receipt'],['id','name','unlockRank','tiers']);
+    receipt(row.receipt);
     if (!PRODUCT_IDS.includes(row.id as never) || ids.includes(row.id)) fail(path, '商品枠が未対応または重複しています');
     ids.push(row.id);
     text(row.name, path + '.name', 200, true);

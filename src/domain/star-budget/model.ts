@@ -22,7 +22,7 @@ export interface BudgetValue {
   status: EvidenceStatus;
   basis: string;
 }
-export interface BudgetProduct {
+export interface BudgetProduct { receipt?:import('../exchanges').Receipt;
   id: ProductId;
   name: string;
   unlockRank: BudgetValue;

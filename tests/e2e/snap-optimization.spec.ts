@@ -14,21 +14,20 @@ for(const width of [1280,390])test(`reuses shared Snaps and displays extra slots
   const bytes=()=>page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)));
   const before=await bytes();
   await chooseScreen(page, page.locator('nav [data-tab=rating]'));
-  const row=page.locator('[data-rating-slot]');
-  const selectCharacter = async (index: number) => {
-    if ((page.viewportSize()?.width ?? 1280) <= 700) {
-      await page.getByLabel('キャラクター', { exact: true }).selectOption({ index });
-    } else {
-      await page.locator('.rating-rail [data-rating-pick="character"]').nth(index).click();
-    }
+  const columns=page.locator('[data-rating-character]');
+  let row=columns.first().locator('[data-rating-slot]');
+  let snap=row.locator('[data-rating-role="snap"]');
+  const selectCharacter=async(index:number)=>{
+    await columns.nth(index).scrollIntoViewIfNeeded();
+    row=columns.nth(index).locator('[data-rating-slot]');
+    snap=row.locator('[data-rating-role="snap"]');
   };
-  const snap = row.locator('[data-rating-role="snap"]');
   await expect(row).toHaveCount(2);
   await expect(snap.nth(0)).toContainText('架空共有Snap');
   await expect(snap.nth(1)).toContainText('架空専用Snap');
   await expect(row.nth(1).locator('[data-rating-role="member"]')).toContainText('なし');
   await expect(row.locator('.slot-rating')).toHaveText(['857','262']);
-  await expect(page.locator('.character-total strong')).toHaveText('1,119');
+  await expect(columns.first().locator('.character-total strong')).toHaveText('1,119');
   await selectCharacter(1);
   await expect(snap).toContainText('架空共有Snap');
   await expect(row.locator('.slot-rating')).toHaveText('857');
@@ -56,15 +55,14 @@ test('a standalone slot stays calculated when a member is pending',async({page})
   await expect(page.getByText('所持データをImportしました',{exact:true})).toBeVisible();
   const before=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage)));
   await chooseScreen(page, page.locator('nav [data-tab=rating]'));
-  const row=page.locator('[data-rating-slot]');
-  const selectCharacter = async (index: number) => {
-    if ((page.viewportSize()?.width ?? 1280) <= 700) {
-      await page.getByLabel('キャラクター', { exact: true }).selectOption({ index });
-    } else {
-      await page.locator('.rating-rail [data-rating-pick="character"]').nth(index).click();
-    }
+  const columns=page.locator('[data-rating-character]');
+  let row=columns.first().locator('[data-rating-slot]');
+  let snap=row.locator('[data-rating-role="snap"]');
+  const selectCharacter=async(index:number)=>{
+    await columns.nth(index).scrollIntoViewIfNeeded();
+    row=columns.nth(index).locator('[data-rating-slot]');
+    snap=row.locator('[data-rating-role="snap"]');
   };
-  const snap = row.locator('[data-rating-role="snap"]');
   for(const mode of ['current','potential']) {
     await page.locator(`input[name=rating-mode][value=${mode}]`).check();
     await selectCharacter(0);

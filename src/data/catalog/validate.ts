@@ -116,6 +116,10 @@ export function emptyCatalog(): Masterdata {
 /** Completeness/semantics gate for imports and calculation. Draft editing is a separate path. */
 export function catalogIssues(m: Masterdata): string[] {
   const issues: string[] = [...materialIssues(m),...supplyIssues(m),...sealBudgetIssues(m)];
+  const resources=new Set(m.materialDefinition?.resources.map(r=>r.id));
+  for(const p of [...m.starBudgetDefinition?.products??[],...m.sealBudgetDefinition?.products??[]]){
+    if(p.receipt?.resourceId&&!resources.has(p.receipt.resourceId))issues.push('交換商品の受取素材が未登録です');
+  }
   const need = (ok: boolean, p: string, text: string): void => { if (!ok && issues.length < 100) issues.push(p + ': ' + text); };
   const exists = (rows: readonly {id:number}[], id: number) => rows.some(r => r.id === id);
   for (const [rows, fields] of [

@@ -16,7 +16,7 @@ for (const width of [320, 375, 390, 1280]) for (const colorScheme of ['light', '
     const list = page.locator('.rating-band-list');
     const summary = list.locator('summary');
     const currentBand = page.locator('.band-result');
-    const heading = page.locator('#rating-character-heading');
+    const heading = page.locator('[data-rating-character="8239"] h3,[data-rating-character="8306"] h3');
     const bandButtons = mobile ? list : page.locator('.rating-band-picker > fieldset');
     const pickBand = async (id: string) => {
       if (mobile) await summary.click();
@@ -27,20 +27,19 @@ for (const width of [320, 375, 390, 1280]) for (const colorScheme of ['light', '
       await expect(mobile ? summary : button).toBeFocused();
       if (mobile) await expect(list).not.toHaveAttribute('open', '');
     };
-    const pick = async (kind: string, id: string) => {
-      const selector = `[data-rating-pick="${kind}"]`;
-      const control = mobile ? page.locator(`select${selector}`) : page.locator(`button${selector}[value="${id}"]`);
-      if (mobile) await control.selectOption(id);
-      else {
-        await control.focus();
-        await control.press('Enter');
-        await expect(control).toHaveAttribute('aria-pressed', 'true');
+    const pick=async (kind:string,id:string)=>{
+      if(kind==='character'){
+        await page.locator(`[data-rating-character="${id}"]`).scrollIntoViewIfNeeded();
+        return;
       }
-      await expect(control).toBeFocused();
+      const button=page.locator(`button[data-rating-pick="${kind}"][value="${id}"]`);
+      await button.press('Enter');
+      await expect(button).toHaveAttribute('aria-pressed','true');
+      await expect(button).toBeFocused();
     };
     const assertLayout = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      const bounds = await page.locator('.rating-slot-value').first().boundingBox();
+      const bounds = await page.locator('.lineup').boundingBox();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
     };
@@ -59,7 +58,7 @@ for (const width of [320, 375, 390, 1280]) for (const colorScheme of ['light', '
     await expect(currentBand.locator('.rating-total')).toContainText('合計は保留');
     await pick('character', '8306');
     await expect(heading).toHaveText('架空の星紙');
-    await page.getByRole('button', { name: '計算待ちの理由' }).click();
+    await page.getByRole('button', { name: '計算待ちの理由' }).first().click();
     await expect(page.getByRole('tooltip').filter({ hasText: 'アイテムに未設定' })).toBeVisible();
     await page.keyboard.press('Escape');
     await assertLayout();
